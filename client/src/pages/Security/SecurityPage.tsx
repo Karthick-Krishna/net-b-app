@@ -1,18 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, ShieldAlert, KeyRound, CheckCircle2, Fingerprint, Smartphone, Laptop, ShieldCheck, Copy, ScanFace } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useAppLock } from '../../context/AppLockContext';
 import { useBanking } from '../../context/BankingContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { AnimatedPageTransition } from '../../components/AnimatedPageTransition';
 import { ToggleSwitch } from '../../components/common/ToggleSwitch';
 import { ModalDialog } from '../../components/common/ModalDialog';
+import { SecurePinBoxes } from '../../components/common/SecurePinBoxes';
+import { RealtimeStore } from '@shared/realtimeStore';
 import toast from 'react-hot-toast';
 
+const WEAK_PINS = new Set(['123456', '654321', '000000', '111111', '222222', '333333', '444444', '555555', '666666', '777777', '888888', '999999', '121212']);
+
 export const SecurityPage: React.FC = () => {
-  const { appLockEnabled, enableAppLock, disableAppLock, lockApp, resetAppLockToDefault, biometricsEnabled, setBiometricsEnabled, verifyPin } = useAppLock();
+  const { currentUser } = useAuth();
+  const { appLockEnabled, enableAppLock, disableAppLock, changeMpin, lockApp, resetAppLockToDefault, biometricsEnabled, setBiometricsEnabled } = useAppLock();
   const { addSecurityNotification } = useBanking();
   const { requestAction, showSuccess } = useActionFeedback();
 
+  const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [otcCode, setOtcCode] = useState('482 915');
@@ -39,14 +46,15 @@ export const SecurityPage: React.FC = () => {
   const handleResetAppLock = () => {
     requestAction({
       title: 'Reset App Lock?',
-      message: 'This will reset your App-Lock 6-digit PIN back to the default PIN (002831), clear any failed PIN attempt counters, and re-enable App Lock.',
-      confirmLabel: 'Yes, Reset App Lock',
+      message: 'This will restore default App-Lock settings, clear failed attempt counters, and re-enable App Lock.',
+      confirmLabel: 'Authorize with MPIN',
+      requireMpin: true,
       tone: 'danger',
       onConfirm: () => {
         resetAppLockToDefault();
         return {
           title: 'App Lock Reset Complete',
-          message: 'App-Lock security has been reset. Default 6-digit PIN (002831) is active and failed attempts are cleared.',
+          message: 'App-Lock security has been restored and failed attempt counters cleared.',
           icon: 'key',
           relatedButtons: [
             { label: 'Lock App Now', variant: 'secondary', onClick: () => lockApp() },
@@ -62,23 +70,48 @@ export const SecurityPage: React.FC = () => {
       toast.error('PIN must be exactly 6 numeric digits');
       return;
     }
+    if (WEAK_PINS.has(newPin)) {
+      toast.error('Weak PIN. Sequential or repeated digits are not permitted.');
+      return;
+    }
     if (newPin !== confirmPin) {
       toast.error('PIN entries do not match');
       return;
     }
 
+    if (appLockEnabled) {
+      if (currentPin.length !== 6) {
+        toast.error('Please enter your current 6-digit PIN');
+        return;
+      }
+      if (currentPin === newPin) {
+        toast.error('New PIN must differ from your current PIN');
+        return;
+      }
+    }
+
     const pinToSave = newPin;
+    const oldPin = currentPin;
     requestAction({
       title: 'Update App-Lock PIN?',
-      message: 'Confirm changing your 6-digit App-Lock PIN for future banking launches?',
+      message: 'Confirm changing your 6-digit App-Lock PIN? Your previous PIN will stop working immediately.',
       confirmLabel: 'Yes, Save PIN',
       onConfirm: () => {
-        enableAppLock(pinToSave);
+        if (appLockEnabled) {
+          const check = changeMpin(oldPin, pinToSave);
+          if (!check.success) {
+            toast.error(check.message || 'Current PIN is incorrect');
+            throw new Error(check.message || 'Current PIN is incorrect');
+          }
+        } else {
+          enableAppLock(pinToSave);
+        }
+        setCurrentPin('');
         setNewPin('');
         setConfirmPin('');
         return {
           title: 'App-Lock PIN Updated',
-          message: 'Your new 6-digit App-Lock PIN has been activated.',
+          message: 'Your new 6-digit App-Lock PIN is active and previous PIN has been revoked.',
           icon: 'key',
           relatedButtons: [
             { label: 'Lock Screen Now', variant: 'secondary', onClick: () => lockApp() },
@@ -206,14 +239,15 @@ export const SecurityPage: React.FC = () => {
                     onClick={() =>
                       requestAction({
                         title: 'Disable App-Lock Shield?',
-                        message: 'Disabling App-Lock removes the 6-digit PIN requirement on app launch.',
-                        confirmLabel: 'Yes, Disable',
+                        message: 'Disabling App-Lock removes the 6-digit PIN requirement on app launch. Your MPIN remains enforced for transfers.',
+                        confirmLabel: 'Authorize with MPIN',
+                        requireMpin: true,
                         tone: 'danger',
                         onConfirm: () => {
                           disableAppLock();
                           return {
                             title: 'App-Lock Disabled',
-                            message: '6-digit PIN lock has been turned off for this device.',
+                            message: 'Launch App-Lock has been turned off for this device.',
                             icon: 'unlock',
                           };
                         },
@@ -246,39 +280,44 @@ export const SecurityPage: React.FC = () => {
               </div>
 
               <form onSubmit={handleUpdatePin} className="space-y-3 text-xs">
+                {appLockEnabled && (
+                  <div>
+                    <label htmlFor="sec-cur-pin" className="block text-[10px] font-bold uppercase tracking-wider text-[#777777] mb-1.5">
+                      Current 6-Digit PIN
+                    </label>
+                    <SecurePinBoxes
+                      id="sec-cur-pin"
+                      value={currentPin}
+                      ariaLabel="Current 6-digit PIN"
+                      onChange={setCurrentPin}
+                    />
+                  </div>
+                )}
                 <div>
                   <label htmlFor="sec-new-pin" className="block text-[10px] font-bold uppercase tracking-wider text-[#777777] mb-1.5">
                     New 6-Digit PIN
                   </label>
-                  <input
+                  <SecurePinBoxes
                     id="sec-new-pin"
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={6}
                     value={newPin}
-                    onChange={e => setNewPin(e.target.value.replace(/\D/g, ''))}
-                    className="w-full h-11 px-3 bg-white border border-gray-200 rounded-xl font-mono tracking-widest"
-                    placeholder="••••••"
+                    ariaLabel="New 6-digit PIN"
+                    onChange={setNewPin}
                   />
                 </div>
                 <div>
                   <label htmlFor="sec-confirm-pin" className="block text-[10px] font-bold uppercase tracking-wider text-[#777777] mb-1.5">
                     Confirm 6-Digit PIN
                   </label>
-                  <input
+                  <SecurePinBoxes
                     id="sec-confirm-pin"
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={6}
                     value={confirmPin}
-                    onChange={e => setConfirmPin(e.target.value.replace(/\D/g, ''))}
-                    className="w-full h-11 px-3 bg-white border border-gray-200 rounded-xl font-mono tracking-widest"
-                    placeholder="••••••"
+                    ariaLabel="Confirm 6-digit PIN"
+                    onChange={setConfirmPin}
                   />
                 </div>
                 <button
                   type="submit"
-                  className="w-full min-h-[44px] bg-[#DB0011] hover:bg-[#B0000D] active:scale-[0.98] text-white rounded-full font-semibold transition-all cursor-pointer shadow-xs"
+                  className="w-full min-h-[44px] bg-[#DB0011] hover:bg-[#B0000D] active:scale-[0.99] text-white rounded-[2px] font-semibold transition-colors cursor-pointer"
                 >
                   Save Security PIN
                 </button>
@@ -453,9 +492,14 @@ export const SecurityPage: React.FC = () => {
         <form
           onSubmit={e => {
             e.preventDefault();
-            const res = verifyPin(faceIdPinInput);
-            if (!res.success && faceIdPinInput !== '002831') {
-              toast.error(res.message || 'Incorrect 6-digit PIN');
+            const uid = currentUser?.uid || 'cust-karthick-8829';
+            const check = RealtimeStore.verifyTransactionMpin(uid, faceIdPinInput);
+            if (!check.verified) {
+              toast.error(
+                check.lockedOut
+                  ? 'Too many failed attempts. Temporarily locked.'
+                  : `Incorrect 6-digit PIN (${check.remainingAttempts} attempts remaining)`
+              );
               setFaceIdPinInput('');
               return;
             }
@@ -475,28 +519,24 @@ export const SecurityPage: React.FC = () => {
           }}
           className="space-y-4 text-xs"
         >
-          <div className="flex items-center gap-3 p-3.5 bg-[#F6F7F9] rounded-2xl border border-gray-200/70">
-            <div className="w-11 h-11 rounded-2xl bg-white text-[#DB0011] flex items-center justify-center shrink-0">
+          <div className="flex items-center gap-3 p-3.5 bg-[#F6F7F9] rounded-xl border border-gray-200/70">
+            <div className="w-11 h-11 rounded-xl bg-white text-[#DB0011] flex items-center justify-center shrink-0">
               <ScanFace className="w-6 h-6" aria-hidden="true" />
             </div>
             <p className="text-[#444444] leading-relaxed">
-              Enter your 6-digit App-Lock PIN (<strong className="text-[#1f1f1f]">002831</strong>) to enroll Face ID on this device.
+              Enter your current 6-digit App-Lock PIN to enroll Face ID on this device.
             </p>
           </div>
-          <input
-            type="password"
-            inputMode="numeric"
-            maxLength={6}
-            autoFocus
-            required
+          <SecurePinBoxes
             value={faceIdPinInput}
-            onChange={e => setFaceIdPinInput(e.target.value.replace(/\D/g, ''))}
-            placeholder="••••••"
-            className="w-full h-11 px-4 text-center tracking-[0.4em] font-mono text-base font-bold bg-[#F6F7F9] border border-gray-200 rounded-xl"
+            autoFocus
+            ariaLabel="Enter current 6-digit PIN"
+            onChange={setFaceIdPinInput}
           />
           <button
             type="submit"
-            className="w-full min-h-[44px] bg-[#DB0011] hover:bg-[#B0000D] active:scale-[0.98] text-white font-semibold rounded-full transition-all cursor-pointer shadow-xs"
+            disabled={faceIdPinInput.length !== 6}
+            className="w-full min-h-[44px] bg-[#DB0011] hover:bg-[#B0000D] disabled:opacity-50 text-white font-semibold rounded-[2px] transition-colors cursor-pointer"
           >
             Enroll &amp; Enable Face ID
           </button>

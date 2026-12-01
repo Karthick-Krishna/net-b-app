@@ -39,8 +39,8 @@ export const LoginPage: React.FC = () => {
     }
     setIsSubmitting(true);
     const uid = currentUser?.uid || 'cust-karthick-8829';
-    const pinCheck = RealtimeStore.verifyTransactionMpin(uid, password);
-    if (pinCheck.verified || password === 'Password@123') {
+    const pwdCheck = RealtimeStore.verifyLoginPassword(uid, password);
+    if (pwdCheck.verified) {
       const res = await login(identifier, password);
       setIsSubmitting(false);
       if (res.success) {
@@ -53,9 +53,9 @@ export const LoginPage: React.FC = () => {
     } else {
       setIsSubmitting(false);
       toast.error(
-        pinCheck.lockedOut
+        pwdCheck.lockedOut
           ? 'Security lockout active. Please try again later.'
-          : 'Invalid credentials. Please verify your password and try again.'
+          : `Invalid credentials (${pwdCheck.remainingAttempts} attempts remaining).`
       );
     }
   };

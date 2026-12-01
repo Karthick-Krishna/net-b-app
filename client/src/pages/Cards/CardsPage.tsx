@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CardRecord } from '@shared/types';
 import { useBanking } from '../../context/BankingContext';
+import { useAuth } from '../../context/AuthContext';
 import { useAppLock } from '../../context/AppLockContext';
+import { RealtimeStore } from '@shared/realtimeStore';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { HsbcCardCarousel } from '../../components/Cards/HsbcCardCarousel';
 import { ModalDialog } from '../../components/common/ModalDialog';
@@ -24,8 +26,9 @@ import toast from 'react-hot-toast';
 
 export const CardsPage: React.FC = () => {
   const navigate = useNavigate();
+  const { currentUser } = useAuth();
   const { cards, accounts, transactions, updateCardSettings, submitTransfer } = useBanking();
-  const { verifyPin } = useAppLock();
+  useAppLock();
   const { requestAction, showSuccess } = useActionFeedback();
 
   const [activeCardIndex, setActiveCardIndex] = useState(0);
@@ -233,23 +236,37 @@ export const CardsPage: React.FC = () => {
 
   const handleVerifyPinForReveal = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = verifyPin(pinVerificationInput);
-    if (res.success || pinVerificationInput === '002831') {
+    const uid = currentUser?.uid || 'cust-karthick-8829';
+    const check = RealtimeStore.verifyTransactionMpin(uid, pinVerificationInput);
+    if (check.verified) {
       setPinRevealed(true);
+      setPinVerificationInput('');
       toast.success('Security verified. Card PIN unlocked.');
     } else {
-      toast.error(res.message || 'Incorrect 6-digit PIN.');
+      setPinVerificationInput('');
+      toast.error(
+        check.lockedOut
+          ? 'Too many incorrect attempts. Security lock active.'
+          : `Incorrect 6-digit PIN. ${check.remainingAttempts} attempts remaining.`
+      );
     }
   };
 
   const handleVerifyForCardDetails = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = verifyPin(pinVerificationInput);
-    if (res.success || pinVerificationInput === '002831') {
+    const uid = currentUser?.uid || 'cust-karthick-8829';
+    const check = RealtimeStore.verifyTransactionMpin(uid, pinVerificationInput);
+    if (check.verified) {
       setDetailsRevealed(true);
+      setPinVerificationInput('');
       toast.success('Card credentials unlocked.');
     } else {
-      toast.error(res.message || 'Incorrect 6-digit PIN.');
+      setPinVerificationInput('');
+      toast.error(
+        check.lockedOut
+          ? 'Too many incorrect attempts. Security lock active.'
+          : `Incorrect 6-digit PIN. ${check.remainingAttempts} attempts remaining.`
+      );
     }
   };
 

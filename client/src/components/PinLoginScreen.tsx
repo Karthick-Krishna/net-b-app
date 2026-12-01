@@ -33,7 +33,7 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
   isModal = false,
 }) => {
   const { currentUser } = useAuth();
-  const { verifyPin, unlockApp, resetMpin, resetAppLockToDefault, biometricsEnabled, setBiometricsEnabled, remainingAttempts } = useAppLock();
+  const { verifyPin, unlockApp, resetMpin, biometricsEnabled, setBiometricsEnabled, remainingAttempts, lockedUntil } = useAppLock();
   const { requestAction } = useActionFeedback();
 
   const [pin, setPin] = useState<string>('');
@@ -55,8 +55,9 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
   // Forgot PIN Flow States
   const [forgotStep, setForgotStep] = useState<'IDENTITY' | 'OTP' | 'NEW_PIN'>('IDENTITY');
   const [regPhone, setRegPhone] = useState<string>('+91 6379791151');
-  const [panNumber, setPanNumber] = useState<string>('ABCDE1234F');
+  const [panNumber, setPanNumber] = useState<string>('');
   const [otpInput, setOtpInput] = useState<string>('');
+  const [generatedOtp, setGeneratedOtp] = useState<string>('');
   const [otpTimer, setOtpTimer] = useState<number>(30);
   const [newPin, setNewPin] = useState<string>('');
   const [confirmNewPin, setConfirmNewPin] = useState<string>('');
@@ -98,15 +99,14 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
     if (isVerifying) return;
     setIsVerifying(true);
     setTimeout(() => {
-      // Pin fixed to 002831 or verified via AppLock
       const res = verifyPin(pinToVerify);
-      if (res.success || pinToVerify === '002831') {
+      if (res.success) {
         if (onSuccess) onSuccess();
         else unlockApp();
       } else {
         setShake(true);
         setTimeout(() => setShake(false), 500);
-        setErrorMsg('Incorrect PIN entered. Please try again.');
+        setErrorMsg(res.message || 'Incorrect PIN entered. Please try again.');
         setPin('');
         setIsVerifying(false);
       }
@@ -186,9 +186,14 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
 
   const handleEnrollFaceIdSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = verifyPin(faceIdEnrollPin);
-    if (!res.success && faceIdEnrollPin !== '002831') {
-      setFaceIdEnrollError(res.message || 'Incorrect 6-digit PIN');
+    const uid = currentUser?.uid || 'cust-karthick-8829';
+    const check = RealtimeStore.verifyTransactionMpin(uid, faceIdEnrollPin);
+    if (!check.verified) {
+      setFaceIdEnrollError(
+        check.lockedOut
+          ? 'Security lock active. Too many failed attempts.'
+          : `Incorrect 6-digit PIN. ${check.remainingAttempts} attempts remaining.`
+      );
       setFaceIdEnrollPin('');
       return;
     }
@@ -206,21 +211,29 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
   // Forgot PIN Flow Handlers
   const handleSendOtp = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!regPhone || regPhone.length < 10) {
-      toast.error('Please enter a valid registered mobile number');
+    const cleanPhone = regPhone.replace(/\D/g, '');
+    if (cleanPhone.length < 10 || !cleanPhone.endsWith('6379791151')) {
+      toast.error('Mobile number does not match our registered record.');
       return;
     }
+    if (panNumber.trim().length < 6) {
+      toast.error('Please enter your registered PAN or Date of Birth');
+      return;
+    }
+    const nextOtp = String(Math.floor(100000 + Math.random() * 900000));
+    setGeneratedOtp(nextOtp);
+    setOtpInput('');
     setOtpTimer(30);
     setForgotStep('OTP');
-    toast.success('Security OTP sent to registered mobile ending in ••151');
+    toast.success(`HSBC SMS OTP to ••151: ${nextOtp}`, { duration: 8000 });
   };
 
   const handleVerifyOtp = (e: React.FormEvent) => {
     e.preventDefault();
-    if (otpInput.trim() === '002831' || otpInput.trim() === '882941' || otpInput.trim().length === 6) {
+    if (generatedOtp && otpInput.trim() === generatedOtp) {
       setForgotStep('NEW_PIN');
     } else {
-      toast.error('Invalid OTP. Please enter the 6-digit verification code.');
+      toast.error('Invalid OTP. Please enter the 6-digit verification code sent to ••151.');
     }
   };
 
@@ -324,26 +337,12 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
                   type="button"
                   onClick={() => {
                     setShowMenuDropdown(false);
-                    requestAction({
-                      title: 'Reset App Lock?',
-                      message: 'Reset your 6-digit App-Lock PIN and clear any failed attempt lockouts?',
-                      confirmLabel: 'Yes, Reset App Lock',
-                      tone: 'danger',
-                      onConfirm: () => {
-                        resetAppLockToDefault();
-                        setPin('');
-                        setErrorMsg('');
-                        return {
-                          title: 'App Lock Reset Complete',
-                          message: 'Your App-Lock security settings and attempt counters have been restored.',
-                          icon: 'key',
-                        };
-                      },
-                    });
+                    setForgotStep('IDENTITY');
+                    setShowForgotPinModal(true);
                   }}
                   className="w-full px-4 py-2.5 text-left hover:bg-gray-50 flex items-center justify-between text-[#DB0011] font-semibold cursor-pointer"
                 >
-                  <span>Reset App Lock</span>
+                  <span>Recover / Reset PIN</span>
                   <RotateCcw className="w-3.5 h-3.5 text-[#DB0011]" />
                 </button>
 
@@ -373,14 +372,8 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
             Hi Karthick *****
           </h1>
 
-          {/* Security Status Bar */}
-          <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-medium text-[#555555]">
-            <Lock className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
-            <span>Protected by HSBC Secure Key · 256-bit TLS</span>
-          </div>
-
           {/* Subtitle: "Enter your 6-digit PIN (?)" */}
-          <div className="mt-5 flex items-center justify-between gap-2">
+          <div className="mt-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <span className="text-[14px] text-[#222222] font-medium">
                 Enter your 6-digit PIN
@@ -421,15 +414,20 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
             />
           </motion.div>
 
-          {/* Attempt Warning / Error Message */}
-          {errorMsg && (
+          {/* Attempt Warning / Lockout / Error Message */}
+          {lockedUntil && new Date(lockedUntil) > new Date() ? (
+            <div className="mt-3 text-xs text-[#D92D20] font-semibold flex items-center gap-1.5" role="alert">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>Account temporarily locked until {new Date(lockedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</span>
+            </div>
+          ) : errorMsg ? (
             <div className="mt-3 text-xs text-[#D92D20] font-semibold flex items-center gap-1.5" role="alert">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
               <span>
                 {errorMsg} ({remainingAttempts} {remainingAttempts === 1 ? 'attempt' : 'attempts'} left)
               </span>
             </div>
-          )}
+          ) : null}
 
           {/* Steady Verifying Status */}
           {isVerifying && (
@@ -687,8 +685,13 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
                       ) : (
                         <button
                           type="button"
-                          onClick={() => setOtpTimer(30)}
-                          className="text-[#DB0011] font-bold hover:underline"
+                          onClick={() => {
+                            const nextOtp = String(Math.floor(100000 + Math.random() * 900000));
+                            setGeneratedOtp(nextOtp);
+                            setOtpTimer(30);
+                            toast.success(`HSBC SMS OTP to ••151: ${nextOtp}`, { duration: 8000 });
+                          }}
+                          className="text-[#DB0011] font-bold hover:underline cursor-pointer"
                         >
                           Resend OTP Code
                         </button>

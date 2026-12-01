@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { TrendingUp, ArrowRight } from 'lucide-react';
 import { useBanking } from '../../context/BankingContext';
+import { useAuth } from '../../context/AuthContext';
+import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { AnimatedPageTransition } from '../../components/AnimatedPageTransition';
 import { ModalDialog } from '../../components/common/ModalDialog';
 import { ToggleSwitch } from '../../components/common/ToggleSwitch';
@@ -99,11 +101,30 @@ const INITIAL_FUNDS: FundItem[] = [
 ];
 
 export const WealthPage: React.FC = () => {
-  const { wealth } = useBanking();
+  const { currentUser } = useAuth();
+  const { accounts, wealth, submitTransfer, creditAccount } = useBanking();
+  const { requestAction } = useActionFeedback();
+  const storageKey = `hsbc_wealth_funds_v15_${currentUser?.uid || 'cust-karthick-8829'}`;
 
   const [activeTab, setActiveTab] = useState<'HOLDINGS' | 'EXPLORE' | 'SIP'>('HOLDINGS');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  const [funds, setFunds] = useState<FundItem[]>(INITIAL_FUNDS);
+  const [funds, setFunds] = useState<FundItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // Fallback to initial empty funds
+    }
+    return INITIAL_FUNDS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(funds));
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [funds, storageKey]);
   const [investModalFund, setInvestModalFund] = useState<FundItem | null>(null);
   const [redeemModalFund, setRedeemModalFund] = useState<FundItem | null>(null);
   const [investAmount, setInvestAmount] = useState('25000');
@@ -127,31 +148,106 @@ export const WealthPage: React.FC = () => {
   const handleInvest = (e: React.FormEvent) => {
     e.preventDefault();
     if (!investModalFund) return;
-    const amt = Math.max(500, parseFloat(investAmount) || 0);
-    setFunds(prev =>
-      prev.map(f =>
-        f.id === investModalFund.id
-          ? { ...f, heldAmount: f.heldAmount + amt }
-          : f
-      )
-    );
-    toast.success(`Invested ${formatINR(amt)} in ${investModalFund.name}. Units allotted T+1.`);
+    const primaryAcc = accounts[0];
+    if (!primaryAcc) {
+      toast.error('No funding account available');
+      return;
+    }
+    const amt = Math.round(Math.max(500, parseFloat(investAmount) || 0) * 100) / 100;
+    if (primaryAcc.managedBalance < amt) {
+      toast.error('Insufficient available balance in Premier Savings');
+      return;
+    }
+
+    const fundTarget = investModalFund;
     setInvestModalFund(null);
+    requestAction({
+      title: `Invest ${formatINR(amt)}?`,
+      message: `Authorize mutual fund purchase of ${formatINR(amt)} into ${fundTarget.name} from Premier Savings (${primaryAcc.maskedAccountNumber}).`,
+      confirmLabel: 'Authorize with MPIN',
+      requireMpin: true,
+      onConfirm: async () => {
+        const ref = 'MF/INV/' + Date.now().toString().slice(-6);
+        const res = await submitTransfer(primaryAcc.accountId, {
+          recipientName: fundTarget.name,
+          recipientAccount: fundTarget.id.toUpperCase(),
+          recipientBank: 'HSBC Mutual Fund India AMC',
+          ifscCode: 'HSBC0641002',
+          amount: amt,
+          reference: ref,
+          category: 'INVESTMENT',
+          note: `Mutual Fund Purchase · ${fundTarget.name}`,
+        });
+        if (!res.success) {
+          toast.error(res.error || 'Mutual fund purchase failed');
+          throw new Error(res.error || 'Mutual fund purchase failed');
+        }
+        const navPrice = parseFloat(fundTarget.nav.replace(/[^\d.]/g, '')) || 100;
+        setFunds(prev =>
+          prev.map(f => {
+            if (f.id !== fundTarget.id) return f;
+            const nextHeld = Math.round((f.heldAmount + amt) * 100) / 100;
+            return {
+              ...f,
+              heldAmount: nextHeld,
+              heldUnits: (nextHeld / navPrice).toFixed(2),
+            };
+          })
+        );
+        return {
+          title: 'Investment Executed',
+          message: `Invested ${formatINR(amt)} in ${fundTarget.name}. Units allotted T+1.`,
+          icon: 'check',
+          referenceId: ref,
+        };
+      },
+    });
   };
 
   const handleRedeem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!redeemModalFund) return;
-    const redeemedAmt = redeemModalFund.heldAmount;
-    setFunds(prev =>
-      prev.map(f =>
-        f.id === redeemModalFund.id
-          ? { ...f, heldAmount: 0, heldUnits: '0.00' }
-          : f
-      )
-    );
-    toast.success(`Redeemed ${formatINR(redeemedAmt)} from ${redeemModalFund.name} to Primary Savings.`);
+    const primaryAcc = accounts[0];
+    if (!primaryAcc) {
+      toast.error('No target savings account found');
+      return;
+    }
+    const fundTarget = redeemModalFund;
+    const redeemedAmt = fundTarget.heldAmount;
     setRedeemModalFund(null);
+    requestAction({
+      title: `Redeem ${formatINR(redeemedAmt)}?`,
+      message: `Authorize redemption of ${formatINR(redeemedAmt)} from ${fundTarget.name} into Premier Savings (${primaryAcc.maskedAccountNumber}).`,
+      confirmLabel: 'Authorize with MPIN',
+      requireMpin: true,
+      onConfirm: async () => {
+        const ref = 'MF/RDM/' + Date.now().toString().slice(-6);
+        const res = await creditAccount(primaryAcc.accountId, {
+          sourceName: fundTarget.name,
+          amount: redeemedAmt,
+          category: 'INVESTMENT',
+          reference: ref,
+          description: `Mutual Fund Redemption — ${fundTarget.name}`,
+        });
+        if (!res.success) {
+          toast.error(res.error || 'Redemption failed');
+          throw new Error(res.error || 'Redemption failed');
+        }
+        setFunds(prev =>
+          prev.map(f =>
+            f.id === fundTarget.id
+              ? { ...f, heldAmount: 0, heldUnits: '0.00' }
+              : f
+          )
+        );
+        return {
+          title: 'Units Redeemed',
+          message: `${formatINR(redeemedAmt)} from ${fundTarget.name} credited to Primary Savings.`,
+          icon: 'check',
+          referenceId: ref,
+        };
+      },
+    });
   };
 
   const handleToggleSip = (fundId: string, nextVal: boolean) => {

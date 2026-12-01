@@ -18,19 +18,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    // Check saved session or default to primary customer
-    const savedUid = localStorage.getItem('hsbc_client_active_uid') || 'cust-karthick-8829';
-    const user = RealtimeStore.getCustomerByUid(savedUid);
-    if (user) {
-      setCurrentUser(user);
-    } else {
-      const customers = RealtimeStore.getCustomers();
-      if (customers.length > 0) {
-        setCurrentUser(customers[0]);
-        localStorage.setItem('hsbc_client_active_uid', customers[0].uid);
+    const syncCustomer = () => {
+      const savedUid = localStorage.getItem('hsbc_client_active_uid') || 'cust-karthick-8829';
+      const user = RealtimeStore.getCustomerByUid(savedUid);
+      if (user) {
+        setCurrentUser(user);
+      } else {
+        const customers = RealtimeStore.getCustomers();
+        if (customers.length > 0) {
+          setCurrentUser(customers[0]);
+          localStorage.setItem('hsbc_client_active_uid', customers[0].uid);
+        }
       }
-    }
+    };
+    syncCustomer();
     setIsLoading(false);
+
+    const unsub = RealtimeStore.onSync(msg => {
+      if (msg.type === 'CUSTOMER_CREATED' || msg.type === 'DATA_RESET') {
+        syncCustomer();
+      }
+    });
+    return () => unsub();
   }, []);
 
   const login = async (identifier: string, _password?: string) => {

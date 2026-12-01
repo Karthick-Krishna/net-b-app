@@ -61,7 +61,7 @@ export const INITIAL_ACCOUNTS: BankAccountRecord[] = [
     ifscCode: 'HSBC0641002',
     sortCode: '64-10-02',
     createdAt: '2024-01-15T09:00:00.000Z',
-    updatedAt: '2026-08-30T10:30:00.000Z',
+    updatedAt: '2026-11-27T10:30:00.000Z',
   },
 ];
 
@@ -364,10 +364,20 @@ function generatePersonalTransactions(): TransactionRecord[] {
     adjIdx = (adjIdx + 1) % salaryPaise.length;
   }
 
-  // Payroll disbursement on 30 Aug 2026 starting 09:00 AM IST, spaced strictly 2–11 minutes apart
-  let salaryCursorMs = new Date('2026-08-30T03:30:00.000Z').getTime();
+  // Payroll disbursement from 30 Aug 2026 to 27 Nov 2026 across 4 monthly cycles (21 salaries/cycle), spaced 2–11 minutes apart
+  const payrollStarts = [
+    new Date('2026-08-30T03:30:00.000Z').getTime(),
+    new Date('2026-09-29T03:30:00.000Z').getTime(),
+    new Date('2026-10-29T03:30:00.000Z').getTime(),
+    new Date('2026-11-27T03:30:00.000Z').getTime(),
+  ];
+  let salaryCursorMs = payrollStarts[0];
   SOUTH_INDIAN_EMPLOYEES.forEach((empName, idx) => {
-    if (idx > 0) salaryCursorMs += nextGapMinutes() * 60 * 1000;
+    if (idx % 21 === 0) {
+      salaryCursorMs = payrollStarts[Math.floor(idx / 21)];
+    } else {
+      salaryCursorMs += nextGapMinutes() * 60 * 1000;
+    }
     const bank = INDIAN_BANKS[idx % INDIAN_BANKS.length];
     const acctLast4 = String(4100 + ((idx * 37) % 5800)).padStart(4, '0');
     entries.push({

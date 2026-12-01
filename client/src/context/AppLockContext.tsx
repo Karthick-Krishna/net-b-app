@@ -123,7 +123,7 @@ export const AppLockProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const disableAppLock = () => {
     if (!currentUser) return;
-    RealtimeStore.adminResetAppLock('self', currentUser.email, currentUser.uid, 'User disabled App-Lock');
+    RealtimeStore.disableCustomerAppLock(currentUser.uid);
     setAppLockEnabled(false);
     setIsLocked(false);
     sessionStorage.removeItem('hsbc_session_unlocked');
@@ -131,9 +131,14 @@ export const AppLockProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const changeMpin = (currentPin: string, newPin: string) => {
     if (!currentUser) return { success: false, message: 'Not logged in' };
-    const check = verifyPin(currentPin);
-    if (!check.success) {
-      return { success: false, message: 'Current MPIN is incorrect' };
+    const check = RealtimeStore.verifyTransactionMpin(currentUser.uid, currentPin);
+    setFailedAttempts(5 - check.remainingAttempts);
+    setRemainingAttempts(check.remainingAttempts);
+    if (!check.verified) {
+      return {
+        success: false,
+        message: check.lockedOut ? 'Too many failed attempts. Temporarily locked.' : 'Current MPIN is incorrect',
+      };
     }
     enableAppLock(newPin);
     return { success: true };

@@ -6,6 +6,8 @@ import { useActionFeedback } from '../../context/ActionFeedbackContext';
 import { AnimatedPageTransition } from '../../components/AnimatedPageTransition';
 import { ModalDialog } from '../../components/common/ModalDialog';
 import { ToggleSwitch } from '../../components/common/ToggleSwitch';
+import { SecurePinBoxes } from '../../components/common/SecurePinBoxes';
+import { RealtimeStore } from '@shared/realtimeStore';
 import {
   LockKeyhole,
   KeyRound,
@@ -34,7 +36,6 @@ export const SettingsPage: React.FC = () => {
     setAutoLockTimeout,
     biometricsEnabled,
     setBiometricsEnabled,
-    verifyPin,
     lockApp,
   } = useAppLock();
   const { requestAction, showSuccess } = useActionFeedback();
@@ -49,6 +50,7 @@ export const SettingsPage: React.FC = () => {
 
   // Modals
   const [showResetMpinModal, setShowResetMpinModal] = useState(false);
+  const [resetCurrPin, setResetCurrPin] = useState('');
   const [resetNewPin, setResetNewPin] = useState('');
   const [resetConfirmPin, setResetConfirmPin] = useState('');
   const [showFaceIdModal, setShowFaceIdModal] = useState(false);
@@ -98,7 +100,8 @@ export const SettingsPage: React.FC = () => {
   const [currencyDisplay, setCurrencyDisplay] = useState(() => localStorage.getItem('hsbc_currency_disp') || 'INR (₹)');
   const [dateFormat, setDateFormat] = useState(() => localStorage.getItem('hsbc_date_fmt') || 'DD/MM/YYYY');
 
-  const isWeakPin = (p: string) => ['123456', '654321', '000000', '111111', '222222', '333333', '999999', '121212'].includes(p);
+  const isWeakPin = (p: string) =>
+    ['123456', '654321', '000000', '111111', '222222', '333333', '444444', '555555', '666666', '777777', '888888', '999999', '121212'].includes(p);
 
   const handleChangeMpin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,6 +117,10 @@ export const SettingsPage: React.FC = () => {
       toast.error('New MPIN confirmation does not match');
       return;
     }
+    if (appLockEnabled && currentPin === newPin) {
+      toast.error('New MPIN must differ from your current MPIN');
+      return;
+    }
     if (appLockEnabled) {
       const res = changeMpin(currentPin, newPin);
       if (!res.success) {
@@ -123,7 +130,7 @@ export const SettingsPage: React.FC = () => {
     } else {
       enableAppLock(newPin);
     }
-    toast.success('6-digit MPIN updated successfully.');
+    toast.success('6-digit MPIN updated. Previous MPIN has been revoked.');
     addSecurityNotification(
       '6-Digit MPIN Updated',
       'Your application security MPIN was changed from Settings.',
@@ -148,14 +155,27 @@ export const SettingsPage: React.FC = () => {
       toast.error('PIN entries do not match');
       return;
     }
-    resetMpin(resetNewPin);
-    toast.success('Application MPIN reset completed.');
+    if (appLockEnabled) {
+      if (resetCurrPin === resetNewPin) {
+        toast.error('New MPIN must differ from your current MPIN');
+        return;
+      }
+      const res = changeMpin(resetCurrPin, resetNewPin);
+      if (!res.success) {
+        toast.error(res.message || 'Current MPIN is incorrect');
+        return;
+      }
+    } else {
+      resetMpin(resetNewPin);
+    }
+    toast.success('Application MPIN updated. Previous MPIN has been revoked.');
     addSecurityNotification(
       'Application MPIN Reset',
-      'Your 6-digit application MPIN was reset and enforced.',
+      'Your 6-digit application MPIN was updated and enforced.',
       'SECURITY'
     );
     setShowResetMpinModal(false);
+    setResetCurrPin('');
     setResetNewPin('');
     setResetConfirmPin('');
   };
@@ -233,14 +253,15 @@ export const SettingsPage: React.FC = () => {
                     onClick={() =>
                       requestAction({
                         title: 'Reset App Lock?',
-                        message: 'Restore default 6-digit App-Lock PIN (002831) and clear all lockout counters?',
-                        confirmLabel: 'Yes, Reset App Lock',
+                        message: 'Authorize restoring default App-Lock settings and clearing failed attempt counters?',
+                        confirmLabel: 'Authorize with MPIN',
+                        requireMpin: true,
                         tone: 'danger',
                         onConfirm: () => {
                           resetAppLockToDefault();
                           return {
                             title: 'App Lock Reset Complete',
-                            message: 'App-Lock has been reset to default PIN (002831).',
+                            message: 'App-Lock settings and attempt counters have been restored.',
                             icon: 'key',
                             relatedButtons: [
                               { label: 'Lock App Now', variant: 'secondary', onClick: () => lockApp() },
@@ -253,7 +274,7 @@ export const SettingsPage: React.FC = () => {
                     className="min-h-[40px] px-4 bg-white border border-[#DB0011] text-[#DB0011] hover:bg-red-50 active:scale-[0.98] rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5 text-[#DB0011]" aria-hidden="true" />
-                    <span>Reset App Lock (Default)</span>
+                    <span>Reset App Lock</span>
                   </button>
                   <button
                     type="button"
@@ -266,7 +287,23 @@ export const SettingsPage: React.FC = () => {
                   {appLockEnabled && (
                     <button
                       type="button"
-                      onClick={disableAppLock}
+                      onClick={() =>
+                        requestAction({
+                          title: 'Disable Launch MPIN Shield?',
+                          message: 'Enter your 6-digit MPIN to turn off launch lock. Your MPIN remains required for payments.',
+                          confirmLabel: 'Authorize with MPIN',
+                          requireMpin: true,
+                          tone: 'danger',
+                          onConfirm: () => {
+                            disableAppLock();
+                            return {
+                              title: 'Launch MPIN Disabled',
+                              message: 'Launch lock has been disabled for this session.',
+                              icon: 'unlock',
+                            };
+                          },
+                        })
+                      }
                       className="min-h-[40px] px-4 bg-white border border-[#DB0011] text-[#DB0011] hover:bg-red-50 active:scale-[0.98] rounded-full text-xs font-semibold transition-all cursor-pointer"
                     >
                       Disable MPIN
@@ -662,17 +699,23 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {/* Modals */}
-      <ModalDialog open={showResetMpinModal} onClose={() => setShowResetMpinModal(false)} title="Reset 6-Digit MPIN" maxWidthClass="max-w-sm">
+      <ModalDialog open={showResetMpinModal} onClose={() => setShowResetMpinModal(false)} title="Change 6-Digit MPIN" maxWidthClass="max-w-sm">
         <form onSubmit={handleExecuteResetMpin} className="space-y-3.5 text-xs">
+          {appLockEnabled && (
+            <div>
+              <label htmlFor="rst-curr" className="font-bold text-[#777777] uppercase text-[10px] block mb-1.5">Current 6-Digit MPIN</label>
+              <SecurePinBoxes id="rst-curr" value={resetCurrPin} ariaLabel="Current 6-digit MPIN" onChange={setResetCurrPin} />
+            </div>
+          )}
           <div>
-            <label htmlFor="rst-new" className="font-bold text-[#777777] uppercase text-[10px] block mb-1">New 6-Digit MPIN</label>
-            <input id="rst-new" type="password" maxLength={6} required value={resetNewPin} onChange={e => setResetNewPin(e.target.value.replace(/\D/g, ''))} className="w-full h-11 px-3 bg-[#F6F7F9] border border-gray-200 rounded-xl font-mono text-center text-base tracking-widest" placeholder="••••••" />
+            <label htmlFor="rst-new" className="font-bold text-[#777777] uppercase text-[10px] block mb-1.5">New 6-Digit MPIN</label>
+            <SecurePinBoxes id="rst-new" value={resetNewPin} ariaLabel="New 6-digit MPIN" onChange={setResetNewPin} />
           </div>
           <div>
-            <label htmlFor="rst-conf" className="font-bold text-[#777777] uppercase text-[10px] block mb-1">Confirm MPIN</label>
-            <input id="rst-conf" type="password" maxLength={6} required value={resetConfirmPin} onChange={e => setResetConfirmPin(e.target.value.replace(/\D/g, ''))} className="w-full h-11 px-3 bg-[#F6F7F9] border border-gray-200 rounded-xl font-mono text-center text-base tracking-widest" placeholder="••••••" />
+            <label htmlFor="rst-conf" className="font-bold text-[#777777] uppercase text-[10px] block mb-1.5">Confirm MPIN</label>
+            <SecurePinBoxes id="rst-conf" value={resetConfirmPin} ariaLabel="Confirm 6-digit MPIN" onChange={setResetConfirmPin} />
           </div>
-          <button type="submit" className="w-full min-h-[44px] bg-[#DB0011] hover:bg-[#B0000D] active:scale-[0.98] text-white rounded-full font-semibold transition-all cursor-pointer shadow-xs">
+          <button type="submit" className="w-full min-h-[44px] bg-[#DB0011] hover:bg-[#B0000D] text-white rounded-[2px] font-semibold transition-colors cursor-pointer">
             Authorize New MPIN
           </button>
         </form>
@@ -682,39 +725,40 @@ export const SettingsPage: React.FC = () => {
         <form
           onSubmit={e => {
             e.preventDefault();
-            if (newPassword.length < 8) {
-              toast.error('New password must be at least 8 characters');
+            if (newPassword.length < 6) {
+              toast.error('New password must be at least 6 characters');
               return;
             }
             if (newPassword === currPassword) {
               toast.error('New password must differ from current password');
               return;
             }
-            addSecurityNotification(
-              'Login Password Changed',
-              'Your HSBC India Internet Banking login password was updated.',
-              'SECURITY'
-            );
+            const uid = currentUser?.uid || 'cust-karthick-8829';
+            const res = RealtimeStore.changeLoginPassword(uid, currPassword, newPassword);
+            if (!res.success) {
+              toast.error(res.message || 'Current password is incorrect');
+              return;
+            }
             setShowPasswordModal(false);
             setCurrPassword('');
             setNewPassword('');
             showSuccess({
               title: 'Password Updated',
-              message: 'Your HSBC India NetBanking password has been changed successfully.',
+              message: 'Your HSBC India login password has been changed and your old password revoked.',
               icon: 'key',
             });
           }}
           className="space-y-3.5 text-xs"
         >
           <div>
-            <label htmlFor="pwd-cur" className="font-bold text-[#777777] uppercase text-[10px] block mb-1">Current Password</label>
-            <input id="pwd-cur" type="password" required value={currPassword} onChange={e => setCurrPassword(e.target.value)} className="w-full h-11 px-3 bg-[#F6F7F9] border border-gray-200 rounded-xl" />
+            <label htmlFor="pwd-cur" className="font-bold text-[#777777] uppercase text-[10px] block mb-1">Current Password / PIN</label>
+            <input id="pwd-cur" type="password" required value={currPassword} onChange={e => setCurrPassword(e.target.value)} className="w-full h-11 px-3 bg-white border border-[#767676] rounded-[2px] focus:outline-none focus:border-[#1f1f1f]" />
           </div>
           <div>
-            <label htmlFor="pwd-new" className="font-bold text-[#777777] uppercase text-[10px] block mb-1">New Password (min 8 chars)</label>
-            <input id="pwd-new" type="password" minLength={8} required value={newPassword} onChange={e => setNewPassword(e.target.value)} className="w-full h-11 px-3 bg-[#F6F7F9] border border-gray-200 rounded-xl" />
+            <label htmlFor="pwd-new" className="font-bold text-[#777777] uppercase text-[10px] block mb-1">New Password (min 6 chars)</label>
+            <input id="pwd-new" type="password" minLength={6} required value={newPassword} onChange={e => setNewPassword(e.target.value)} className="w-full h-11 px-3 bg-white border border-[#767676] rounded-[2px] focus:outline-none focus:border-[#1f1f1f]" />
           </div>
-          <button type="submit" className="w-full min-h-[44px] bg-[#DB0011] hover:bg-[#B0000D] active:scale-[0.98] text-white rounded-full font-semibold transition-all cursor-pointer shadow-xs">Update Password</button>
+          <button type="submit" className="w-full min-h-[44px] bg-[#DB0011] hover:bg-[#B0000D] text-white rounded-[2px] font-semibold transition-colors cursor-pointer">Update Password</button>
         </form>
       </ModalDialog>
 
@@ -722,9 +766,14 @@ export const SettingsPage: React.FC = () => {
         <form
           onSubmit={e => {
             e.preventDefault();
-            const res = verifyPin(faceIdPinInput);
-            if (!res.success && faceIdPinInput !== '002831') {
-              toast.error(res.message || 'Incorrect 6-digit PIN');
+            const uid = currentUser?.uid || 'cust-karthick-8829';
+            const check = RealtimeStore.verifyTransactionMpin(uid, faceIdPinInput);
+            if (!check.verified) {
+              toast.error(
+                check.lockedOut
+                  ? 'Too many incorrect attempts. Security lock active.'
+                  : `Incorrect 6-digit PIN (${check.remainingAttempts} attempts remaining)`
+              );
               setFaceIdPinInput('');
               return;
             }
@@ -740,12 +789,12 @@ export const SettingsPage: React.FC = () => {
           }}
           className="space-y-3.5 text-xs"
         >
-          <div className="flex items-center gap-3 p-3.5 bg-[#F6F7F9] rounded-2xl border border-gray-200/70">
+          <div className="flex items-center gap-3 p-3.5 bg-[#F6F7F9] rounded-xl border border-gray-200/70">
             <ScanFace className="w-7 h-7 text-[#DB0011] shrink-0" aria-hidden="true" />
-            <p className="text-[#444444]">Confirm your 6-digit MPIN (<strong className="text-[#1f1f1f]">002831</strong>) to bind Face ID to your profile.</p>
+            <p className="text-[#444444]">Confirm your current 6-digit MPIN to bind Face ID to your profile.</p>
           </div>
-          <input type="password" inputMode="numeric" maxLength={6} autoFocus required value={faceIdPinInput} onChange={e => setFaceIdPinInput(e.target.value.replace(/\D/g, ''))} className="w-full h-11 px-3 bg-[#F6F7F9] border border-gray-200 rounded-xl font-mono text-center text-base tracking-[0.4em] font-bold" placeholder="••••••" />
-          <button type="submit" className="w-full min-h-[44px] bg-[#DB0011] hover:bg-[#B0000D] active:scale-[0.98] text-white rounded-full font-semibold transition-all cursor-pointer shadow-xs">
+          <SecurePinBoxes value={faceIdPinInput} autoFocus ariaLabel="Confirm 6-digit MPIN" onChange={setFaceIdPinInput} />
+          <button type="submit" disabled={faceIdPinInput.length !== 6} className="w-full min-h-[44px] bg-[#DB0011] hover:bg-[#B0000D] disabled:opacity-50 text-white rounded-[2px] font-semibold transition-colors cursor-pointer">
             Enroll Face ID
           </button>
         </form>
@@ -760,16 +809,28 @@ export const SettingsPage: React.FC = () => {
               return;
             }
             const nextAddress = `${addrLine.trim()}, ${addrCity.trim()}, ${addrState.trim()} ${addrPin.trim()}`;
-            setRegisteredAddress(nextAddress);
-            localStorage.setItem('hsbc_registered_address', nextAddress);
-            const ref = 'HSBC/KYC/' + Date.now().toString().slice(-6);
-            addSecurityNotification('Registered Address Updated', `Address updated via DigiLocker KYC (${nextAddress}). Ref: ${ref}`, 'SECURITY');
             setShowAddressModal(false);
-            showSuccess({
-              title: 'Address Updated',
-              message: `Registered residential address updated to ${nextAddress}.`,
-              icon: 'check',
-              referenceId: ref,
+            requestAction({
+              title: 'Confirm KYC Address Update?',
+              message: `Update registered residential address to ${nextAddress}?`,
+              confirmLabel: 'Authorize with MPIN',
+              requireMpin: true,
+              onConfirm: () => {
+                setRegisteredAddress(nextAddress);
+                localStorage.setItem('hsbc_registered_address', nextAddress);
+                RealtimeStore.updateCustomerProfile(currentUser?.uid || 'cust-karthick-8829', {
+                  address: nextAddress,
+                  city: addrCity.trim(),
+                });
+                const ref = 'HSBC/KYC/' + Date.now().toString().slice(-6);
+                addSecurityNotification('Registered Address Updated', `Address updated via DigiLocker KYC (${nextAddress}). Ref: ${ref}`, 'SECURITY');
+                return {
+                  title: 'Address Updated',
+                  message: `Registered residential address updated to ${nextAddress}.`,
+                  icon: 'check',
+                  referenceId: ref,
+                };
+              },
             });
           }}
           className="space-y-3.5 text-xs"
@@ -865,14 +926,8 @@ export const SettingsPage: React.FC = () => {
       <ModalDialog open={showTerms} onClose={() => setShowTerms(false)} title="Terms &amp; Conditions" maxWidthClass="max-w-md">
         <div className="text-xs text-[#555555] space-y-2.5 leading-relaxed">
           <p>By accessing HSBC India Mobile &amp; Internet Banking, you agree to the Premier Account Terms, RBI Digital Payment Security Controls, and Cardholder Agreement.</p>
-          <p>Report lost devices or unauthorized activity immediately via 1800 266 3456 or Card Controls.</p>
-        </div>
-      </ModalDialog>
-
-      <ModalDialog open={showTerms} onClose={() => setShowTerms(false)} title="Terms & Conditions" maxWidthClass="max-w-md">
-        <div className="text-xs text-[#555555] space-y-2.5 leading-relaxed">
           <p>Maintain confidentiality of your 6-digit MPIN and Security Key credentials at all times.</p>
-          <p>All electronic transfers are governed by Reserve Bank of India settlement rules.</p>
+          <p>Report lost devices or unauthorized activity immediately via 1800 266 3456 or Card Controls.</p>
         </div>
       </ModalDialog>
     </AnimatedPageTransition>

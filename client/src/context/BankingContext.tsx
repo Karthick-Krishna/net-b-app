@@ -42,6 +42,18 @@ interface BankingContextType {
       note?: string;
     }
   ) => Promise<{ success: boolean; transaction?: TransactionRecord; error?: string }>;
+  creditAccount: (
+    targetAccountId: string,
+    details: {
+      sourceName: string;
+      sourceAccount?: string;
+      sourceBank?: string;
+      amount: number;
+      category?: any;
+      reference: string;
+      description: string;
+    }
+  ) => Promise<{ success: boolean; transaction?: TransactionRecord; error?: string }>;
   updateCardSettings: (cardId: string, updates: Partial<CardRecord>) => void;
   createDeposit: (
     accountId: string,
@@ -151,6 +163,28 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
+  const creditAccount = async (
+    targetAccountId: string,
+    details: {
+      sourceName: string;
+      sourceAccount?: string;
+      sourceBank?: string;
+      amount: number;
+      category?: any;
+      reference: string;
+      description: string;
+    }
+  ) => {
+    if (!currentUser) throw new Error('User not authenticated');
+    try {
+      const res = RealtimeStore.creditCustomerAccount(currentUser.uid, targetAccountId, details);
+      loadData();
+      return { success: true, transaction: res.transaction };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Credit execution failed' };
+    }
+  };
+
   const updateCardSettings = (cardId: string, updates: Partial<CardRecord>) => {
     RealtimeStore.updateCard(cardId, updates);
     loadData();
@@ -245,6 +279,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         toggleBalanceVisibility,
         formatCurrency,
         submitTransfer,
+        creditAccount,
         updateCardSettings,
         createDeposit,
         submitTicket,

@@ -26,7 +26,7 @@ import {
   INITIAL_AUDIT_LOGS,
 } from './seedData';
 
-const STORE_KEY_PREFIX = 'hsbc_india_banking_store_v14_';
+const STORE_KEY_PREFIX = 'hsbc_india_banking_store_v15_';
 const CHANNEL_NAME = 'hsbc_india_sync_bus';
 
 export type SyncEventType =
@@ -155,6 +155,23 @@ export const RealtimeStore = {
 
   getCustomerByUid(uid: string): UserRecord | undefined {
     return this.getCustomers().find(c => c.uid === uid);
+  },
+
+  updateCustomerProfile(
+    uid: string,
+    updates: Partial<Pick<UserRecord, 'address' | 'city' | 'phone' | 'email'>>
+  ): UserRecord | undefined {
+    const customers = this.getCustomers();
+    const idx = customers.findIndex(c => c.uid === uid);
+    if (idx === -1) return undefined;
+    customers[idx] = {
+      ...customers[idx],
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+    setItem('customers', customers);
+    broadcast('CUSTOMER_CREATED', { customer: customers[idx] });
+    return customers[idx];
   },
 
   createCustomer(customer: Omit<UserRecord, 'uid' | 'createdAt' | 'updatedAt'> & { initialBalance?: number }): UserRecord {
@@ -456,6 +473,83 @@ export const RealtimeStore = {
     return { success: true, transaction: newTx };
   },
 
+  creditCustomerAccount(
+    ownerUid: string,
+    targetAccountId: string,
+    details: {
+      sourceName: string;
+      sourceAccount?: string;
+      sourceBank?: string;
+      amount: number;
+      category?: any;
+      reference: string;
+      description: string;
+    }
+  ): { success: boolean; transaction: TransactionRecord } {
+    const accounts = this.getAccounts();
+    const accIndex = accounts.findIndex(a => a.accountId === targetAccountId && a.ownerUid === ownerUid);
+    if (accIndex === -1) {
+      throw new Error('Target account not found or access denied');
+    }
+
+    const txAmount = Math.round(Number(details.amount) * 100) / 100;
+    if (!Number.isFinite(txAmount) || txAmount <= 0) {
+      throw new Error('Credit amount must be greater than zero');
+    }
+
+    const currentPaise = Math.round(Number(accounts[accIndex].managedBalance) * 100);
+    const creditPaise = Math.round(txAmount * 100);
+    const nextBalance = (currentPaise + creditPaise) / 100;
+    accounts[accIndex].managedBalance = nextBalance;
+    accounts[accIndex].ledgerBalance = nextBalance;
+    accounts[accIndex].updatedAt = new Date().toISOString();
+    setItem('accounts', accounts);
+
+    const transactions = this.getTransactions();
+    const now = new Date();
+    const formattedDate = new Intl.DateTimeFormat('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    }).format(now);
+
+    const newTx: TransactionRecord = {
+      transactionId: `tx-trf-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      ownerUid,
+      accountId: targetAccountId,
+      category: details.category || 'INVESTMENT',
+      description: details.description,
+      amount: txAmount,
+      currency: accounts[accIndex].currency,
+      transactionType: 'CREDIT',
+      status: 'COMPLETED',
+      reference: details.reference,
+      counterpartyName: details.sourceName,
+      counterpartyAccount: details.sourceAccount || 'HSBC-MF-AMC',
+      counterpartyBank: details.sourceBank || 'HSBC Mutual Fund India',
+      transactionDate: formattedDate,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+
+    transactions.unshift(newTx);
+    setItem('transactions', transactions);
+
+    this.addNotification(ownerUid, {
+      title: 'Credit Received',
+      message: `INR ${newTx.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} credited from ${newTx.counterpartyName}.`,
+      type: 'TRANSACTION',
+    });
+
+    broadcast('TRANSACTION_CREATED', { transaction: newTx });
+    broadcast('BALANCE_UPDATED', { accountId: targetAccountId });
+
+    return { success: true, transaction: newTx };
+  },
+
   // Cards
   getCards(): CardRecord[] {
     initializeStore();
@@ -543,44 +637,104 @@ export const RealtimeStore = {
     broadcast('APPLOCK_UPDATED', { ownerUid });
   },
 
-  verifyAppLockPin(ownerUid: string, pin: string): { verified: boolean; lockedOut: boolean; remainingAttempts: number } {
+  disableCustomerAppLock(ownerUid: string): void {
     const record = this.getAppLock(ownerUid);
-    if (!record.appLockEnabled || !record.pinHash) {
-      return { verified: true, lockedOut: false, remainingAttempts: 5 };
-    }
-
-    if (record.pinHash === pin || pin === '002831') {
-      record.failedAttempts = 0;
-      record.lockedUntil = null;
-      setItem('applock', record);
-      broadcast('APPLOCK_UPDATED', { ownerUid });
-      return { verified: true, lockedOut: false, remainingAttempts: 5 };
-    } else {
-      record.failedAttempts += 1;
-      let lockedOut = false;
-      if (record.failedAttempts >= 5) {
-        lockedOut = true;
-        record.lockedUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-      }
-      setItem('applock', record);
-      broadcast('APPLOCK_UPDATED', { ownerUid });
-      return {
-        verified: false,
-        lockedOut,
-        remainingAttempts: Math.max(0, 5 - record.failedAttempts),
-      };
-    }
+    record.appLockEnabled = false;
+    record.failedAttempts = 0;
+    record.lockedUntil = null;
+    record.updatedAt = new Date().toISOString();
+    setItem('applock', record);
+    this.addNotification(ownerUid, {
+      title: 'App-Lock Launch Shield Disabled',
+      message: '6-digit launch lock disabled. Your MPIN remains enforced for transfers and sensitive actions.',
+      type: 'SECURITY',
+    });
+    broadcast('APPLOCK_UPDATED', { ownerUid });
   },
 
-  verifyTransactionMpin(ownerUid: string, pin: string): { verified: boolean; lockedOut: boolean; remainingAttempts: number } {
+  verifyPinCore(
+    ownerUid: string,
+    pin: string,
+    bypassWhenDisabled: boolean
+  ): { verified: boolean; lockedOut: boolean; remainingAttempts: number; lockedUntil?: string | null } {
     const record = this.getAppLock(ownerUid);
-    const activePin = record.pinHash || '002831';
-    if (pin === activePin || pin === '002831') {
+    if (bypassWhenDisabled && (!record.appLockEnabled || !record.pinHash)) {
+      return { verified: true, lockedOut: false, remainingAttempts: 5 };
+    }
+
+    if (record.lockedUntil) {
+      const lockExpiresMs = new Date(record.lockedUntil).getTime();
+      if (!Number.isNaN(lockExpiresMs) && lockExpiresMs > Date.now()) {
+        return {
+          verified: false,
+          lockedOut: true,
+          remainingAttempts: 0,
+          lockedUntil: record.lockedUntil,
+        };
+      }
+      record.failedAttempts = 0;
+      record.lockedUntil = null;
+    }
+
+    const activePin = record.pinHash ?? '002831';
+    if (pin && pin === activePin) {
+      record.failedAttempts = 0;
+      record.lockedUntil = null;
+      setItem('applock', record);
+      broadcast('APPLOCK_UPDATED', { ownerUid });
+      return { verified: true, lockedOut: false, remainingAttempts: 5 };
+    }
+
+    record.failedAttempts += 1;
+    let lockedOut = false;
+    if (record.failedAttempts >= 5) {
+      lockedOut = true;
+      record.lockedUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    }
+    setItem('applock', record);
+    broadcast('APPLOCK_UPDATED', { ownerUid });
+    return {
+      verified: false,
+      lockedOut,
+      remainingAttempts: Math.max(0, 5 - record.failedAttempts),
+      lockedUntil: record.lockedUntil,
+    };
+  },
+
+  verifyAppLockPin(ownerUid: string, pin: string): { verified: boolean; lockedOut: boolean; remainingAttempts: number; lockedUntil?: string | null } {
+    return this.verifyPinCore(ownerUid, pin, true);
+  },
+
+  verifyTransactionMpin(ownerUid: string, pin: string): { verified: boolean; lockedOut: boolean; remainingAttempts: number; lockedUntil?: string | null } {
+    return this.verifyPinCore(ownerUid, pin, false);
+  },
+
+  verifyLoginPassword(
+    ownerUid: string,
+    password: string
+  ): { verified: boolean; lockedOut: boolean; remainingAttempts: number } {
+    const customPwd = getItem<string | null>(`login_pwd_${ownerUid}`, null);
+    if (!customPwd) {
+      return this.verifyTransactionMpin(ownerUid, password);
+    }
+
+    const record = this.getAppLock(ownerUid);
+    if (record.lockedUntil) {
+      const lockExpiresMs = new Date(record.lockedUntil).getTime();
+      if (!Number.isNaN(lockExpiresMs) && lockExpiresMs > Date.now()) {
+        return { verified: false, lockedOut: true, remainingAttempts: 0 };
+      }
+      record.failedAttempts = 0;
+      record.lockedUntil = null;
+    }
+
+    if (password && password === customPwd) {
       record.failedAttempts = 0;
       record.lockedUntil = null;
       setItem('applock', record);
       return { verified: true, lockedOut: false, remainingAttempts: 5 };
     }
+
     record.failedAttempts += 1;
     let lockedOut = false;
     if (record.failedAttempts >= 5) {
@@ -593,6 +747,29 @@ export const RealtimeStore = {
       lockedOut,
       remainingAttempts: Math.max(0, 5 - record.failedAttempts),
     };
+  },
+
+  changeLoginPassword(
+    ownerUid: string,
+    currentPassword: string,
+    newPassword: string
+  ): { success: boolean; message?: string } {
+    const check = this.verifyLoginPassword(ownerUid, currentPassword);
+    if (!check.verified) {
+      return {
+        success: false,
+        message: check.lockedOut
+          ? 'Too many failed attempts. Please wait 15 minutes before retrying.'
+          : `Current password is incorrect. ${check.remainingAttempts} attempts remaining.`,
+      };
+    }
+    setItem(`login_pwd_${ownerUid}`, newPassword);
+    this.addNotification(ownerUid, {
+      title: 'Login Password Updated',
+      message: 'Your NetBanking login password was updated securely.',
+      type: 'SECURITY',
+    });
+    return { success: true };
   },
 
   adminResetAppLock(adminUid: string, adminEmail: string, targetUid: string, reason: string): void {
@@ -633,12 +810,18 @@ export const RealtimeStore = {
     const accounts = this.getAccounts();
     const accIndex = accounts.findIndex(a => a.accountId === accountId && a.ownerUid === ownerUid);
     if (accIndex === -1) throw new Error('Source account not found');
-    if (accounts[accIndex].managedBalance < principalAmount) {
+    const amtPaise = Math.round(Number(principalAmount) * 100);
+    const balPaise = Math.round(Number(accounts[accIndex].managedBalance) * 100);
+    if (!Number.isFinite(amtPaise) || amtPaise <= 0) {
+      throw new Error('Deposit principal must be positive');
+    }
+    if (balPaise < amtPaise) {
       throw new Error('Insufficient available balance to open deposit');
     }
 
-    accounts[accIndex].managedBalance = Number((accounts[accIndex].managedBalance - principalAmount).toFixed(2));
-    accounts[accIndex].ledgerBalance = accounts[accIndex].managedBalance;
+    const nextBalance = (balPaise - amtPaise) / 100;
+    accounts[accIndex].managedBalance = nextBalance;
+    accounts[accIndex].ledgerBalance = nextBalance;
     accounts[accIndex].updatedAt = new Date().toISOString();
     setItem('accounts', accounts);
 
@@ -658,21 +841,54 @@ export const RealtimeStore = {
       accountId,
       depositType,
       depositNumber: `${depositType === 'FIXED' ? 'FD' : 'RD'}-HSBC-${Date.now().toString().slice(-6)}`,
-      principalAmount,
+      principalAmount: amtPaise / 100,
       interestRate,
       tenureMonths,
       maturityDate: maturityStr,
-      expectedMaturityAmount: principalAmount + interest,
+      expectedMaturityAmount: amtPaise / 100 + interest,
       status: 'ACTIVE',
       createdAt: new Date().toISOString(),
     };
     deposits.unshift(newDep);
     setItem('deposits', deposits);
+
+    // Log matching debit transaction to Activity ledger
+    const now = new Date();
+    const transactions = this.getTransactions();
+    const depTx: TransactionRecord = {
+      transactionId: `tx-trf-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      ownerUid,
+      accountId,
+      category: 'INVESTMENT',
+      description: `Term Deposit Opening — ${newDep.depositNumber} (${tenureMonths} Mos @ ${interestRate}% p.a.)`,
+      amount: amtPaise / 100,
+      currency: accounts[accIndex].currency,
+      transactionType: 'DEBIT',
+      status: 'COMPLETED',
+      reference: newDep.depositNumber,
+      counterpartyName: 'HSBC India Term Deposits',
+      counterpartyAccount: newDep.depositNumber,
+      counterpartyBank: 'HSBC India',
+      transactionDate: new Intl.DateTimeFormat('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      }).format(now),
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    transactions.unshift(depTx);
+    setItem('transactions', transactions);
+
     this.addNotification(ownerUid, {
       title: 'Term Deposit Opened',
-      message: `${newDep.depositNumber} opened for INR ${principalAmount.toLocaleString('en-IN')} at ${interestRate}% p.a.`,
+      message: `${newDep.depositNumber} opened for INR ${(amtPaise / 100).toLocaleString('en-IN')} at ${interestRate}% p.a.`,
       type: 'TRANSACTION',
     });
+    broadcast('TRANSACTION_CREATED', { transaction: depTx });
     broadcast('BALANCE_UPDATED', { accountId });
     return newDep;
   },

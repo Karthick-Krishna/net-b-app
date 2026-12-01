@@ -28,7 +28,16 @@ export const StatementsPage: React.FC = () => {
   const [isDownloading, setIsDownloading] = useState(false);
 
   const account = accounts.find(a => a.accountId === selectedAccount) || accounts[0];
-  const accountTxs = transactions.filter(t => t.accountId === account?.accountId);
+  const allAccountTxs = transactions.filter(t => t.accountId === account?.accountId);
+  const anchorMs = allAccountTxs[0]?.createdAt ? new Date(allAccountTxs[0].createdAt).getTime() : Date.now();
+  const accountTxs = allAccountTxs.filter(t => {
+    if (!t.createdAt) return true;
+    const txMs = new Date(t.createdAt).getTime();
+    const diffDays = (anchorMs - txMs) / (1000 * 60 * 60 * 24);
+    if (dateRange === 'LAST_30_DAYS') return diffDays <= 30;
+    if (dateRange === 'LAST_90_DAYS') return diffDays <= 90;
+    return txMs >= new Date('2026-04-01T00:00:00.000Z').getTime();
+  });
 
   const totalCredits = accountTxs.filter(t => t.transactionType === 'CREDIT').reduce((acc, t) => acc + t.amount, 0);
   const totalDebits = accountTxs.filter(t => t.transactionType === 'DEBIT').reduce((acc, t) => acc + t.amount, 0);

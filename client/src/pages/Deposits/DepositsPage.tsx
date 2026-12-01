@@ -24,12 +24,13 @@ export const DepositsPage: React.FC = () => {
     requestAction({
       title: 'Open Fixed Deposit?',
       message: `Create an HSBC High Yield Fixed Deposit of ${formatCurrency(calcPrincipal, 'INR')} for ${calcTenure} months at ${rate}% p.a.?`,
-      confirmLabel: 'Yes, Open Deposit',
+      confirmLabel: 'Authorize with MPIN',
+      requireMpin: true,
       onConfirm: async () => {
         const res = await createDeposit(primaryAcc.accountId, 'FIXED', calcPrincipal, calcTenure, rate);
         if (!res.success) {
           toast.error(res.error || 'Could not open Fixed Deposit');
-          return;
+          throw new Error(res.error || 'Could not open Fixed Deposit');
         }
         return {
           title: 'Fixed Deposit Opened',
