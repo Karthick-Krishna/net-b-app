@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useAppLock } from '../context/AppLockContext';
 import { useActionFeedback } from '../context/ActionFeedbackContext';
+import { SecurePinBoxes } from './common/SecurePinBoxes';
 import { RealtimeStore } from '@shared/realtimeStore';
 import toast from 'react-hot-toast';
 
@@ -32,7 +33,7 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
   isModal = false,
 }) => {
   const { currentUser } = useAuth();
-  const { verifyPin, unlockApp, resetMpin, resetAppLockToDefault, biometricsEnabled, setBiometricsEnabled } = useAppLock();
+  const { verifyPin, unlockApp, resetMpin, resetAppLockToDefault, biometricsEnabled, setBiometricsEnabled, remainingAttempts } = useAppLock();
   const { requestAction } = useActionFeedback();
 
   const [pin, setPin] = useState<string>('');
@@ -65,13 +66,14 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
   const [securityCode, setSecurityCode] = useState<string>('729 416');
   const [securityTimer, setSecurityTimer] = useState<number>(30);
 
-  // Auto-focus input ref
+  // Input ref only used when user explicitly switches to system keyboard mode
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Focus invisible input on mount and on document click
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (!showKeypad) {
+      inputRef.current?.focus();
+    }
+  }, [showKeypad]);
 
   const handleDigitInput = (digit: string) => {
     if (pin.length < 6 && !isVerifying) {
@@ -324,7 +326,7 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
                     setShowMenuDropdown(false);
                     requestAction({
                       title: 'Reset App Lock?',
-                      message: 'Reset App-Lock PIN back to default (002831) and clear any failed attempt lockouts?',
+                      message: 'Reset your 6-digit App-Lock PIN and clear any failed attempt lockouts?',
                       confirmLabel: 'Yes, Reset App Lock',
                       tone: 'danger',
                       onConfirm: () => {
@@ -333,7 +335,7 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
                         setErrorMsg('');
                         return {
                           title: 'App Lock Reset Complete',
-                          message: 'App-Lock security has been reset. Default 6-digit PIN (002831) is restored.',
+                          message: 'Your App-Lock security settings and attempt counters have been restored.',
                           icon: 'key',
                         };
                       },
@@ -364,176 +366,133 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
 
       {/* MAIN CONTENT AREA */}
       <main className="w-full max-w-md mx-auto px-6 flex-1 flex flex-col justify-between relative z-10">
-        {/* UPPER SECTION: GREETING & PIN ENTRY */}
-        <div className="pt-3">
-          {/* Greeting: Exactly "Hi Karthick *****" */}
-          <h1 className="text-[25px] sm:text-[27px] font-bold text-[#1f1f1f] tracking-tight">
+        {/* UPPER SECTION: GREETING & SECURE PIN ENTRY */}
+        <div className="pt-2">
+          {/* Greeting */}
+          <h1 className="text-[24px] sm:text-[26px] font-bold text-[#1f1f1f] tracking-tight">
             Hi Karthick *****
           </h1>
 
-          {/* Subtitle: "Enter your 6-digit PIN (?)" */}
-          <div className="mt-4 flex items-center gap-1.5">
-            <span className="text-[14px] text-[#333333] font-normal">
-              Enter your 6-digit PIN
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowHelpModal(true)}
-              className="text-[#333333] hover:text-[#DB0011] transition-colors p-0.5"
-              aria-label="PIN Security Information"
-            >
-              <HelpCircle className="w-4 h-4" />
-            </button>
+          {/* Security Status Bar */}
+          <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-medium text-[#555555]">
+            <Lock className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
+            <span>Protected by HSBC Secure Key · 256-bit TLS</span>
           </div>
 
-          {/* 6 PIN HOLLOW CIRCLES WITH NATIVE NUMERIC INPUT OVERLAY FOR MOBILE KEYBOARD */}
+          {/* Subtitle: "Enter your 6-digit PIN (?)" */}
+          <div className="mt-5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[14px] text-[#222222] font-medium">
+                Enter your 6-digit PIN
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowHelpModal(true)}
+                className="text-[#555555] hover:text-[#DB0011] transition-colors p-0.5 cursor-pointer"
+                aria-label="PIN Security Information"
+              >
+                <HelpCircle className="w-4 h-4" />
+              </button>
+            </div>
+            <span className="text-[11px] font-mono text-[#666666] tabular-nums">
+              {pin.length}/6
+            </span>
+          </div>
+
+          {/* NON-BLINKING 6-SLOT MASKED HSBC PIN INPUT */}
           <motion.div
-            animate={shake ? { x: [-6, 6, -4, 4, 0] } : { x: 0 }}
-            transition={{ duration: 0.24, ease: 'easeOut' }}
-            onClick={() => inputRef.current?.focus()}
-            className="relative mt-5 flex items-center justify-between max-w-[320px] cursor-pointer"
+            animate={shake ? { x: [-5, 5, -3, 3, 0] } : { x: 0 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className="mt-3.5"
           >
-            <input
-              ref={inputRef}
-              type="tel"
-              pattern="[0-9]*"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              aria-label="Enter 6-digit PIN"
+            <SecurePinBoxes
               value={pin}
-              onChange={e => {
+              hasError={!!errorMsg}
+              disabled={isVerifying}
+              allowSoftKeyboard={!showKeypad}
+              autoFocus={!showKeypad}
+              ariaLabel="Enter 6-digit PIN"
+              onChange={val => {
                 if (isVerifying) return;
-                const val = e.target.value.replace(/\D/g, '').slice(0, 6);
                 setPin(val);
                 setErrorMsg('');
                 if (val.length === 6) submitPinVerification(val);
               }}
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-              autoFocus
             />
-            {[0, 1, 2, 3, 4, 5].map(index => {
-              const isFilled = index < pin.length;
-              return (
-                <div
-                  key={index}
-                  className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full border-[1.5px] transition-all duration-150 flex items-center justify-center ${
-                    errorMsg
-                      ? 'border-[#D92D20] bg-red-50/40'
-                      : isFilled
-                      ? 'border-[#1f1f1f] bg-[#1f1f1f]'
-                      : 'border-[#444444] bg-white'
-                  }`}
-                >
-                  {isFilled && (
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#1f1f1f] block" />
-                  )}
-                </div>
-              );
-            })}
           </motion.div>
 
-          {/* Error Message */}
+          {/* Attempt Warning / Error Message */}
           {errorMsg && (
-            <motion.div
-              initial={{ opacity: 0, y: 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mt-3 text-xs text-[#D92D20] font-semibold flex items-center gap-1.5"
-            >
+            <div className="mt-3 text-xs text-[#D92D20] font-semibold flex items-center gap-1.5" role="alert">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{errorMsg}</span>
-            </motion.div>
-          )}
-
-          {/* Verifying Indicator */}
-          {isVerifying && (
-            <div className="mt-3 text-xs text-gray-500 flex items-center gap-2">
-              <div className="w-3.5 h-3.5 border-2 border-[#DB0011] border-t-transparent rounded-full animate-spin" />
-              <span>Verifying secure PIN...</span>
+              <span>
+                {errorMsg} ({remainingAttempts} {remainingAttempts === 1 ? 'attempt' : 'attempts'} left)
+              </span>
             </div>
           )}
 
-          {/* Optional Keypad Toggle for Mouse / Tablet Users */}
-          <div className="mt-4">
+          {/* Steady Verifying Status */}
+          {isVerifying && (
+            <div className="mt-3 text-xs text-[#444444] font-medium flex items-center gap-2">
+              <div className="w-3.5 h-3.5 border-2 border-[#DB0011] border-t-transparent rounded-full animate-spin" />
+              <span>Verifying encrypted credentials...</span>
+            </div>
+          )}
+
+          {/* Optional System Keyboard / On-Screen Keypad Toggle */}
+          <div className="mt-4 flex items-center justify-between">
+            <span className="text-[11px] text-[#666666] flex items-center gap-1">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
+              <span>{showKeypad ? 'HSBC Secure Keypad Active' : 'Keyboard Input Active'}</span>
+            </span>
             <button
               type="button"
               onClick={() => setShowKeypad(prev => !prev)}
-              className="text-[11px] font-semibold text-gray-500 hover:text-[#DB0011] transition-colors cursor-pointer min-h-[28px]"
+              className="text-[11px] font-semibold text-[#333333] hover:text-[#DB0011] underline underline-offset-2 transition-colors cursor-pointer min-h-[28px]"
             >
-              {showKeypad ? 'Hide numeric keypad' : 'Tap to use on-screen keypad'}
+              {showKeypad ? 'Use keyboard' : 'Use secure keypad'}
             </button>
           </div>
         </div>
 
-        {/* SUBTLE HSBC ROSETTE WATERMARK (Compact when keypad is open so mobile screen fits cleanly) */}
-        <div
-          onClick={() => inputRef.current?.focus()}
-          className={`${showKeypad ? 'py-2' : 'my-auto py-10'} flex items-center justify-center pointer-events-none relative overflow-hidden`}
-        >
-          <div className={`relative ${showKeypad ? 'w-24 h-24 opacity-20' : 'w-56 h-56 opacity-25'} flex items-center justify-center`}>
-            <svg
-              viewBox="0 0 200 200"
-              className="w-full h-full transform rotate-12 filter blur-[0.6px]"
-            >
-              <defs>
-                <linearGradient id="roseGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#DB0011" stopOpacity="0.4" />
-                  <stop offset="50%" stopColor="#FA5252" stopOpacity="0.2" />
-                  <stop offset="100%" stopColor="#FFE3E3" stopOpacity="0.08" />
-                </linearGradient>
-                <linearGradient id="roseDark" x1="100%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#B0000D" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#FF8787" stopOpacity="0.12" />
-                </linearGradient>
-              </defs>
-              <polygon points="100,20 140,75 100,100" fill="url(#roseGrad)" />
-              <polygon points="100,20 60,75 100,100" fill="url(#roseDark)" />
-              <polygon points="180,100 125,140 100,100" fill="url(#roseGrad)" />
-              <polygon points="180,100 125,60 100,100" fill="url(#roseDark)" />
-              <polygon points="100,180 60,125 100,100" fill="url(#roseGrad)" />
-              <polygon points="100,180 140,125 100,100" fill="url(#roseDark)" />
-              <polygon points="20,100 75,60 100,100" fill="url(#roseGrad)" />
-              <polygon points="20,100 75,140 100,100" fill="url(#roseDark)" />
-              <polygon points="140,75 180,100 125,60" fill="url(#roseGrad)" opacity="0.6" />
-              <polygon points="140,125 180,100 125,140" fill="url(#roseDark)" opacity="0.6" />
-              <polygon points="60,125 20,100 75,140" fill="url(#roseGrad)" opacity="0.6" />
-              <polygon points="60,75 20,100 75,60" fill="url(#roseDark)" opacity="0.6" />
-            </svg>
-          </div>
-        </div>
+        {/* CLEAN STRUCTURAL SPACER */}
+        {!showKeypad && <div className="my-auto py-8" />}
 
         {/* OPTIONAL CLEAN BANKING NUMERIC KEYPAD */}
         {showKeypad && (
-          <div className="pb-4 pt-1">
-            <div className="grid grid-cols-3 gap-2 max-w-[280px] mx-auto">
+          <div className="py-4">
+            <div className="grid grid-cols-3 gap-2 max-w-[300px] mx-auto">
               {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(num => (
                 <button
                   key={num}
                   type="button"
                   onClick={() => handleDigitInput(num)}
-                  className="h-11 rounded-[2px] bg-white hover:bg-gray-50 active:bg-gray-100 text-[#1f1f1f] text-base font-semibold transition-colors flex items-center justify-center border border-gray-300 cursor-pointer"
+                  className="h-12 rounded-[2px] bg-white hover:bg-[#F5F6F8] active:bg-[#EBECEF] text-[#1f1f1f] text-[17px] font-semibold transition-colors duration-75 flex items-center justify-center border border-[#D1D5DB] focus:outline-none select-none cursor-pointer"
                 >
                   {num}
                 </button>
               ))}
               <button
                 type="button"
-                onClick={() => setPin('')}
-                className="h-11 rounded-[2px] bg-white hover:bg-gray-50 active:bg-gray-100 text-[11px] font-semibold text-[#555555] transition-colors flex items-center justify-center border border-gray-300 cursor-pointer"
+                onClick={() => {
+                  setPin('');
+                  setErrorMsg('');
+                }}
+                className="h-12 rounded-[2px] bg-[#FAFAFB] hover:bg-[#F2F4F7] active:bg-[#E5E7EB] text-[11px] font-semibold uppercase tracking-wider text-[#555555] transition-colors duration-75 flex items-center justify-center border border-[#D1D5DB] focus:outline-none select-none cursor-pointer"
               >
                 Clear
               </button>
               <button
                 type="button"
                 onClick={() => handleDigitInput('0')}
-                className="h-11 rounded-[2px] bg-white hover:bg-gray-50 active:bg-gray-100 text-[#1f1f1f] text-base font-semibold transition-colors flex items-center justify-center border border-gray-300 cursor-pointer"
+                className="h-12 rounded-[2px] bg-white hover:bg-[#F5F6F8] active:bg-[#EBECEF] text-[#1f1f1f] text-[17px] font-semibold transition-colors duration-75 flex items-center justify-center border border-[#D1D5DB] focus:outline-none select-none cursor-pointer"
               >
                 0
               </button>
               <button
                 type="button"
                 onClick={handleDeleteDigit}
-                className="h-11 rounded-[2px] bg-white hover:bg-gray-50 active:bg-gray-100 text-[#1f1f1f] text-sm font-semibold transition-colors flex items-center justify-center border border-gray-300 cursor-pointer"
+                className="h-12 rounded-[2px] bg-[#FAFAFB] hover:bg-[#F2F4F7] active:bg-[#E5E7EB] text-[#1f1f1f] text-sm font-semibold transition-colors duration-75 flex items-center justify-center border border-[#D1D5DB] focus:outline-none select-none cursor-pointer"
                 aria-label="Backspace"
               >
                 ⌫
@@ -991,16 +950,12 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
                       Verify your 6-digit PIN to bind Face ID to this device.
                     </p>
                   </div>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={6}
-                    autoFocus
-                    required
+                  <SecurePinBoxes
                     value={faceIdEnrollPin}
-                    onChange={e => setFaceIdEnrollPin(e.target.value.replace(/\D/g, ''))}
-                    placeholder="••••••"
-                    className="w-full h-11 px-4 text-center tracking-[0.4em] font-mono text-base font-bold bg-[#F5F6F8] border border-gray-200 rounded-xl focus:outline-none focus:border-[#DB0011]"
+                    hasError={!!faceIdEnrollError}
+                    autoFocus
+                    ariaLabel="Enter 6-digit PIN to enroll Face ID"
+                    onChange={setFaceIdEnrollPin}
                   />
                   {faceIdEnrollError && (
                     <p className="text-[11px] font-medium text-[#DB0011]">{faceIdEnrollError}</p>
@@ -1016,7 +971,7 @@ export const PinLoginScreen: React.FC<PinLoginScreenProps> = ({
 
               {faceIdStep === 'SCANNING' && (
                 <div className="py-4 flex flex-col items-center space-y-3">
-                  <div className="w-16 h-16 rounded-full bg-red-50 border-2 border-[#DB0011] text-[#DB0011] flex items-center justify-center animate-pulse">
+                  <div className="w-16 h-16 rounded-full bg-red-50 border-2 border-[#DB0011] text-[#DB0011] flex items-center justify-center">
                     <ScanFace className="w-8 h-8" />
                   </div>
                   <div className="text-sm font-bold text-[#1f1f1f]">Face ID</div>

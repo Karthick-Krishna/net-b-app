@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShieldCheck, AlertTriangle, KeyRound } from 'lucide-react';
 import { ModalDialog } from '../components/common/ModalDialog';
+import { SecurePinBoxes } from '../components/common/SecurePinBoxes';
 import { useAuth } from './AuthContext';
 import { RealtimeStore } from '@shared/realtimeStore';
 
@@ -182,41 +183,34 @@ export const ActionFeedbackProvider: React.FC<{ children: React.ReactNode }> = (
             </div>
 
             {confirmConfig.requireMpin && (
-              <div className="p-3.5 bg-white border border-gray-200 rounded-xl space-y-2.5">
+              <div className="p-3.5 bg-white border border-gray-200 rounded-[2px] space-y-2.5">
                 <div className="flex items-center justify-between">
                   <label htmlFor="tx-auth-mpin" className="text-[11px] font-bold uppercase tracking-wider text-[#1f1f1f] flex items-center gap-1.5">
                     <KeyRound className="w-3.5 h-3.5 text-[#DB0011]" aria-hidden="true" />
                     <span>Enter 6-Digit MPIN</span>
                   </label>
-                  <span className="text-[10px] text-[#777777] font-mono">{mpin.length}/6</span>
+                  <span className="text-[10px] text-[#777777] font-mono tabular-nums">{mpin.length}/6</span>
                 </div>
-                <input
+                <SecurePinBoxes
                   id="tx-auth-mpin"
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={6}
-                  autoFocus
                   value={mpin}
-                  onChange={e => {
+                  hasError={!!mpinError}
+                  disabled={isProcessing}
+                  autoFocus
+                  ariaLabel="Enter 6-digit MPIN"
+                  onChange={val => {
                     setMpinError('');
-                    setMpin(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    setMpin(val);
                   }}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleConfirm();
-                    }
-                  }}
-                  placeholder="••••••"
-                  className="w-full h-11 px-4 text-center tracking-[0.45em] font-mono text-base font-bold bg-[#F5F6F8] border border-gray-300 rounded-[2px] focus:bg-white focus:outline-none focus:border-[#DB0011]"
+                  onEnter={handleConfirm}
                 />
                 {mpinError ? (
                   <p className="text-[11px] font-semibold text-[#DB0011]" role="alert">
                     {mpinError}
                   </p>
                 ) : (
-                  <p className="text-[10px] text-[#777777]">
-                    Required to authorize payments and debit your HSBC Premier account.
+                  <p className="text-[10px] text-[#666666]">
+                    Encrypted transaction authorization required to continue.
                   </p>
                 )}
               </div>
