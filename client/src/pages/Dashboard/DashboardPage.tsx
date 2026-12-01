@@ -1,8 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowUpRight,
-  ArrowDownLeft,
   ArrowRight,
   Eye,
   EyeOff,
@@ -40,6 +38,8 @@ export const DashboardPage: React.FC = () => {
   const recentTransactions = transactions.slice(0, 6);
   const recentAlerts = notifications.slice(0, 3);
   const primaryAccount = accounts[0];
+  const premierCard = cards.find(c => c.cardTier === 'PREMIER_WORLD_ELITE') || cards[0];
+  const premierPoints = premierCard?.rewardPoints ?? 82636;
 
   const handleCopyAccountDetails = () => {
     if (!primaryAccount) return;
@@ -347,7 +347,7 @@ export const DashboardPage: React.FC = () => {
                 </button>
               </div>
 
-              <div className="border border-gray-200/80 rounded-2xl divide-y divide-gray-100 bg-white overflow-hidden">
+              <div className="border border-gray-200 rounded-[4px] divide-y divide-gray-100 bg-white overflow-hidden">
                 {recentTransactions.map(tx => {
                   const isCredit = tx.transactionType === 'CREDIT';
                   return (
@@ -355,28 +355,22 @@ export const DashboardPage: React.FC = () => {
                       key={tx.transactionId}
                       type="button"
                       onClick={() => navigate('/transactions')}
-                      className="w-full p-3.5 flex items-center justify-between gap-2.5 text-left hover:bg-[#F9FAFB] transition-colors cursor-pointer group"
+                      className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 text-left hover:bg-[#FAFAFB] transition-colors cursor-pointer group"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-2xl bg-[#F5F6F8] flex items-center justify-center shrink-0">
-                          {isCredit ? (
-                            <ArrowDownLeft className="w-4 h-4 text-[#16864A] stroke-[2]" aria-hidden="true" />
-                          ) : (
-                            <ArrowUpRight className="w-4 h-4 text-[#DB0011] stroke-[2]" aria-hidden="true" />
-                          )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13px] font-semibold text-[#1f1f1f] truncate">
+                          {tx.counterpartyName || tx.description}
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-semibold text-[#1f1f1f] truncate">
-                            {tx.description}
-                          </div>
-                          <div className="text-[10px] text-[#777777] font-mono truncate">
-                            {tx.transactionDate}
-                          </div>
+                        <div className="text-[11px] text-[#666666] truncate mt-0.5">
+                          {tx.description}
+                        </div>
+                        <div className="text-[10px] text-[#777777] font-mono truncate mt-0.5">
+                          {tx.transactionDate}
                         </div>
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <div className={`text-[13px] font-bold tabular-nums ${isCredit ? 'text-[#16864A]' : 'text-[#1f1f1f]'}`}>
+                        <div className={`text-[13px] font-semibold tabular-nums ${isCredit ? 'text-[#00875A]' : 'text-[#1f1f1f]'}`}>
                           {isCredit ? '+' : '-'} {formatCurrency(tx.amount, tx.currency)}
                         </div>
                         <ArrowRight className="w-4 h-4 text-gray-300 group-hover:text-[#1f1f1f] transition-colors" aria-hidden="true" />
@@ -429,7 +423,7 @@ export const DashboardPage: React.FC = () => {
             <section className="divide-y divide-gray-100 border-t border-b border-gray-100 bg-white">
               {[
                 { label: 'App-Lock & MPIN Security', sub: '6-digit PIN, biometrics & active devices', path: '/security', icon: KeyRound },
-                { label: 'Premier Rewards', sub: '48,250 Premier points available', path: '/rewards', icon: Award },
+                { label: 'Premier Rewards', sub: `${premierPoints.toLocaleString('en-IN')} Premier points available`, path: '/rewards', icon: Award },
                 { label: 'Insurance & Protection', sub: 'Canara HSBC Life & Tata AIG active', path: '/insurance', icon: Shield },
                 { label: 'Statements & Tax Certificates', sub: 'Download certified PDF & Form 16A', path: '/statements', icon: FileText },
                 { label: '24/7 Premier Concierge', sub: 'Direct priority assistance & messaging', path: '/support', icon: MessageSquare },
