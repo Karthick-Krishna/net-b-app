@@ -54,8 +54,8 @@ export const INITIAL_ACCOUNTS: BankAccountRecord[] = [
     accountNumber: '06410088294101',
     maskedAccountNumber: '•••• •••• •••• 4101',
     currency: 'INR',
-    managedBalance: 4223547.83,
-    ledgerBalance: 4223547.83,
+    managedBalance: 128376589.87,
+    ledgerBalance: 128376589.87,
     accountStatus: 'ACTIVE',
     branchName: 'Coimbatore Branch, Race Course Road',
     ifscCode: 'HSBC0641002',
@@ -253,6 +253,19 @@ function generatePersonalTransactions(): TransactionRecord[] {
   });
   entries.push(...intlCredits);
 
+  // Opening Premier Treasury Capital Balance Brought Forward (01 Jan 2026)
+  entries.push({
+    iso: '2026-01-01T04:00:00.000Z',
+    category: 'TRANSFER',
+    description: 'Premier Treasury Capital Reserve — Balance Brought Forward',
+    amount: 124153042.04,
+    transactionType: 'CREDIT',
+    counterpartyName: 'HSBC Premier Treasury India',
+    counterpartyAccount: '064100-TREASURY-01',
+    counterpartyBank: 'HSBC India Corporate Banking',
+    channel: 'RTGS',
+  });
+
   // 2. HARDWARE & LAPTOP SHOPS PURCHASES (Realistic GST invoice paise, spaced 2–11 min gaps)
   const augShopStart = new Date('2026-08-15T06:30:00.000Z').getTime();
   let shopCursorMs = augShopStart;
@@ -320,8 +333,8 @@ function generatePersonalTransactions(): TransactionRecord[] {
   });
 
   // 4. PAYROLL SALARIES TO ALL 84 SOUTH INDIAN MALE EMPLOYEES (₹6,00,000 to ₹14,00,000 each with non-.00 paise)
-  // Exact integer-paise reconciliation so Total Credits - Total Debits = ₹42,23,547.83
-  const TARGET_BALANCE_PAISE = 422354783;
+  // Exact integer-paise reconciliation so Total Credits - Total Debits = ₹12,83,76,589.87
+  const TARGET_BALANCE_PAISE = 12837658987;
   const creditsPaise = entries
     .filter(e => e.transactionType === 'CREDIT')
     .reduce((sum, e) => sum + Math.round(e.amount * 100), 0);
@@ -721,9 +734,9 @@ export const INITIAL_AUDIT_LOGS: AuditLogRecord[] = [
     targetUid: 'cust-karthick-8829',
     targetCustomerName: 'Karthick Krishna',
     targetRecord: 'accounts/acc-sb-8829',
-    previousValue: 3773500,
-    newValue: 4223500.00,
-    reason: 'August salary retainer credit and quarterly interest capitalization',
+    previousValue: 4223547.83,
+    newValue: 128376589.87,
+    reason: 'Treasury capital reserve settlement and August–November salary reconciliations',
     createdAt: '2026-08-30T10:30:00.000Z',
   },
   {
