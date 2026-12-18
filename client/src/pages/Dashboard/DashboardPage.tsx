@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -47,7 +47,6 @@ export const DashboardPage: React.FC = () => {
   const [activeSlide, setActiveSlide] = useState<number>(0); // 0: Total Assets | 1: Savings | 2: Deposits
   const [showAssetsOverlay, setShowAssetsOverlay] = useState(false);
   const [overlayTab, setOverlayTab] = useState<AssetTab>('ALL');
-  const carouselRef = useRef<HTMLDivElement>(null);
 
   const recentTransactions = transactions.slice(0, 6);
   const recentAlerts = notifications.slice(0, 3);
@@ -83,11 +82,6 @@ export const DashboardPage: React.FC = () => {
 
   const selectSlide = (idx: number) => {
     setActiveSlide(idx);
-    const el = carouselRef.current;
-    if (el) {
-      const cardEl = el.children[idx] as HTMLElement | undefined;
-      cardEl?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
-    }
   };
 
   const openBreakdown = (tab: AssetTab) => {
@@ -158,223 +152,257 @@ export const DashboardPage: React.FC = () => {
                 </button>
               </div>
 
-              {/* Peeking Horizontal Slide Carousel */}
-              <div
-                ref={carouselRef}
-                onScroll={e => {
-                  const el = e.currentTarget;
-                  const firstChild = el.children[0] as HTMLElement | undefined;
-                  if (!firstChild) return;
-                  const step = firstChild.offsetWidth + 12;
-                  if (step > 0) {
-                    const idx = Math.round(el.scrollLeft / step);
-                    if (idx >= 0 && idx <= 2 && idx !== activeSlide) {
-                      setActiveSlide(idx);
-                    }
-                  }
-                }}
-                className="flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1"
-              >
-                {/* SLIDE 1: TOTAL ASSETS (COMBINED + CLICKABLE SEPARATE BREAKDOWN) */}
-                <div className="w-[89%] sm:w-[88%] shrink-0 snap-start bg-white border border-gray-200 rounded-[4px] p-4 sm:p-5 flex flex-col justify-between shadow-2xs">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-1 h-4 bg-[#DB0011] shrink-0" aria-hidden="true" />
-                        <span className="text-[13px] sm:text-[14px] font-semibold text-[#1f1f1f] truncate">
-                          Total Assets
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => openBreakdown('ALL')}
-                        className="text-[11px] font-semibold text-[#DB0011] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+              {/* Vertical Overlapping Card Stack (One below another; clicking any card brings it to the front) */}
+              <div className="relative flex flex-col pt-0.5">
+                {[0, 1, 2]
+                  .filter(id => id !== activeSlide)
+                  .concat([activeSlide])
+                  .map((cardId, stackPos) => {
+                    const isFront = cardId === activeSlide;
+                    const zClass = stackPos === 0 ? 'z-10 mx-2' : stackPos === 1 ? 'z-20 mx-1 -mt-2' : 'z-30 -mt-2';
+
+                    const meta =
+                      cardId === 0
+                        ? {
+                            title: 'Total Assets',
+                            amount: totalAssets,
+                            accent: 'bg-[#DB0011]',
+                            bg: isFront ? 'bg-white' : 'bg-[#FAFAFB] hover:bg-white',
+                          }
+                        : cardId === 1
+                        ? {
+                            title: 'Premier Savings',
+                            amount: totalBalanceGbpOrInr,
+                            accent: 'bg-[#DB0011]',
+                            bg: isFront ? 'bg-white' : 'bg-[#F8F9FA] hover:bg-white',
+                          }
+                        : {
+                            title: `Term & Fixed Deposits (${deposits.length})`,
+                            amount: depositsTotal,
+                            accent: 'bg-[#1f1f1f]',
+                            bg: isFront ? 'bg-white' : 'bg-[#F4F5F7] hover:bg-white',
+                          };
+
+                    return (
+                      <motion.div
+                        key={cardId}
+                        layout
+                        transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+                        onClick={() => {
+                          if (!isFront) selectSlide(cardId);
+                        }}
+                        role={isFront ? undefined : 'button'}
+                        tabIndex={isFront ? undefined : 0}
+                        onKeyDown={e => {
+                          if (!isFront && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            selectSlide(cardId);
+                          }
+                        }}
+                        aria-label={isFront ? undefined : `Bring ${meta.title} to front`}
+                        className={`relative rounded-[4px] border transition-shadow ${zClass} ${meta.bg} ${
+                          isFront
+                            ? 'border-[#1f1f1f] shadow-[0_10px_28px_rgba(15,23,42,0.10)] p-4 sm:p-5'
+                            : 'border-gray-300 shadow-xs px-3.5 sm:px-4 pt-2.5 pb-4 cursor-pointer'
+                        }`}
                       >
-                        <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Breakdown</span>
-                      </button>
-                    </div>
+                        {!isFront ? (
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className={`w-1 h-3.5 ${meta.accent} shrink-0`} aria-hidden="true" />
+                              <span className="text-[12px] sm:text-[13px] font-semibold text-[#333333] truncate">
+                                {meta.title}
+                              </span>
+                            </div>
+                            <span className="text-[13px] sm:text-[14px] font-semibold text-[#1f1f1f] tabular-nums shrink-0">
+                              {formatCurrency(meta.amount, 'INR')}
+                            </span>
+                          </div>
+                        ) : cardId === 0 ? (
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-1 h-4 bg-[#DB0011] shrink-0" aria-hidden="true" />
+                                <span className="text-[13px] sm:text-[14px] font-semibold text-[#1f1f1f] truncate">
+                                  Total Assets
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  openBreakdown('ALL');
+                                }}
+                                className="text-[11px] font-semibold text-[#DB0011] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                              >
+                                <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Breakdown</span>
+                              </button>
+                            </div>
 
-                    <div className="mt-2.5">
-                      <div className="text-[11px] font-medium text-[#666666]">
-                        Savings + Deposits{wealthTotal > 0 ? ' + Wealth' : ''}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => openBreakdown('ALL')}
-                        className="text-left group cursor-pointer"
-                      >
-                        <div className="text-[26px] min-[375px]:text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1f1f1f] leading-tight tabular-nums mt-0.5 group-hover:text-[#DB0011] transition-colors">
-                          {formatCurrency(totalAssets, 'INR')}
-                        </div>
-                      </button>
-                    </div>
+                            <div className="mt-2.5">
+                              <div className="text-[11px] font-medium text-[#666666]">
+                                Savings + Deposits{wealthTotal > 0 ? ' + Wealth' : ''}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => openBreakdown('ALL')}
+                                className="text-left group cursor-pointer"
+                              >
+                                <div className="text-[26px] min-[375px]:text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1f1f1f] leading-tight tabular-nums mt-0.5 group-hover:text-[#DB0011] transition-colors">
+                                  {formatCurrency(totalAssets, 'INR')}
+                                </div>
+                              </button>
+                            </div>
 
-                    {/* Allocation Hairline Bar */}
-                    <div className="mt-3 h-1.5 w-full bg-gray-100 rounded-full overflow-hidden flex">
-                      <div style={{ width: `${savingsPct}%` }} className="bg-[#DB0011]" />
-                      <div style={{ width: `${depositsPct}%` }} className="bg-[#1f1f1f]" />
-                      {wealthPct > 0 && <div style={{ width: `${wealthPct}%` }} className="bg-[#00875A]" />}
-                    </div>
-                  </div>
+                            <div className="mt-3 h-1.5 w-full bg-gray-100 rounded-full overflow-hidden flex">
+                              <div style={{ width: `${savingsPct}%` }} className="bg-[#DB0011]" />
+                              <div style={{ width: `${depositsPct}%` }} className="bg-[#1f1f1f]" />
+                              {wealthPct > 0 && <div style={{ width: `${wealthPct}%` }} className="bg-[#00875A]" />}
+                            </div>
 
-                  {/* Clickable Asset Pills (View Separately or Open Overlay) */}
-                  <div className="mt-3.5 pt-2.5 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => openBreakdown('SAVINGS')}
-                      className="text-left p-1.5 -m-1.5 rounded-[2px] hover:bg-[#F5F6F8] transition-colors cursor-pointer"
-                    >
-                      <span className="text-[#666666] flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#DB0011]" />
-                        Savings ({savingsPct}%)
-                      </span>
-                      <span className="font-semibold text-[#1f1f1f] tabular-nums block truncate mt-0.5">
-                        {formatCurrency(totalBalanceGbpOrInr, 'INR')}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openBreakdown('DEPOSITS')}
-                      className="text-left p-1.5 -m-1.5 rounded-[2px] hover:bg-[#F5F6F8] transition-colors cursor-pointer"
-                    >
-                      <span className="text-[#666666] flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#1f1f1f]" />
-                        Deposits ({depositsPct}%)
-                      </span>
-                      <span className="font-semibold text-[#1f1f1f] tabular-nums block truncate mt-0.5">
-                        {formatCurrency(depositsTotal, 'INR')}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openBreakdown('INVEST')}
-                      className="col-span-2 sm:col-span-1 text-left p-1.5 -m-1.5 rounded-[2px] hover:bg-[#F5F6F8] transition-colors cursor-pointer"
-                    >
-                      <span className="text-[#666666] flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#00875A]" />
-                        Investments
-                      </span>
-                      <span className="font-semibold text-[#1f1f1f] tabular-nums block truncate mt-0.5">
-                        {formatCurrency(wealthTotal, 'INR')}
-                      </span>
-                    </button>
-                  </div>
-                </div>
+                            <div className="mt-3.5 pt-2.5 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() => openBreakdown('SAVINGS')}
+                                className="text-left p-1.5 -m-1.5 rounded-[2px] hover:bg-[#F5F6F8] transition-colors cursor-pointer"
+                              >
+                                <span className="text-[#666666] flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#DB0011]" />
+                                  Savings ({savingsPct}%)
+                                </span>
+                                <span className="font-semibold text-[#1f1f1f] tabular-nums block truncate mt-0.5">
+                                  {formatCurrency(totalBalanceGbpOrInr, 'INR')}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openBreakdown('DEPOSITS')}
+                                className="text-left p-1.5 -m-1.5 rounded-[2px] hover:bg-[#F5F6F8] transition-colors cursor-pointer"
+                              >
+                                <span className="text-[#666666] flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#1f1f1f]" />
+                                  Deposits ({depositsPct}%)
+                                </span>
+                                <span className="font-semibold text-[#1f1f1f] tabular-nums block truncate mt-0.5">
+                                  {formatCurrency(depositsTotal, 'INR')}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openBreakdown('INVEST')}
+                                className="col-span-2 sm:col-span-1 text-left p-1.5 -m-1.5 rounded-[2px] hover:bg-[#F5F6F8] transition-colors cursor-pointer"
+                              >
+                                <span className="text-[#666666] flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#00875A]" />
+                                  Investments
+                                </span>
+                                <span className="font-semibold text-[#1f1f1f] tabular-nums block truncate mt-0.5">
+                                  {formatCurrency(wealthTotal, 'INR')}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : cardId === 1 ? (
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-1 h-4 bg-[#DB0011] shrink-0" aria-hidden="true" />
+                                <span className="text-[13px] sm:text-[14px] font-semibold text-[#1f1f1f] truncate">
+                                  Premier Savings
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => navigate('/accounts')}
+                                className="text-[11px] font-semibold text-[#DB0011] hover:underline cursor-pointer shrink-0"
+                              >
+                                Account details →
+                              </button>
+                            </div>
 
-                {/* SLIDE 2: PREMIER SAVINGS (SEPARATE CASH BALANCE) */}
-                <div className="w-[89%] sm:w-[88%] shrink-0 snap-start bg-white border border-gray-200 rounded-[4px] p-4 sm:p-5 flex flex-col justify-between shadow-2xs">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-1 h-4 bg-[#DB0011] shrink-0" aria-hidden="true" />
-                        <span className="text-[13px] sm:text-[14px] font-semibold text-[#1f1f1f] truncate">
-                          Premier Savings
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => navigate('/accounts')}
-                        className="text-[11px] font-semibold text-[#DB0011] hover:underline cursor-pointer shrink-0"
-                      >
-                        Account details →
-                      </button>
-                    </div>
+                            <div className="mt-2.5">
+                              <div className="text-[11px] font-medium text-[#666666]">
+                                Available cash balance
+                              </div>
+                              <div className="text-[26px] min-[375px]:text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1f1f1f] leading-tight tabular-nums mt-0.5">
+                                {formatCurrency(totalBalanceGbpOrInr, 'INR')}
+                              </div>
+                            </div>
 
-                    <div className="mt-2.5">
-                      <div className="text-[11px] font-medium text-[#666666]">
-                        Available cash balance
-                      </div>
-                      <div className="text-[26px] min-[375px]:text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1f1f1f] leading-tight tabular-nums mt-0.5">
-                        {formatCurrency(totalBalanceGbpOrInr, 'INR')}
-                      </div>
-                    </div>
-                  </div>
+                            <div className="mt-3.5 pt-2.5 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#555555]">
+                              <span className="font-mono truncate">
+                                {primaryAccount?.accountNumber
+                                  ? `${primaryAccount.accountNumber.slice(0, 6)}-${primaryAccount.accountNumber.slice(6, 12)}-${primaryAccount.accountNumber.slice(12)}`
+                                  : '064100-882941-01'} · {primaryAccount?.ifscCode || 'HSBC0641002'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={handleCopyAccountDetails}
+                                className="inline-flex items-center gap-1 text-[#DB0011] hover:underline font-semibold cursor-pointer min-h-[28px] shrink-0"
+                              >
+                                <Copy className="w-3 h-3" aria-hidden="true" />
+                                <span>Copy</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-1 h-4 bg-[#1f1f1f] shrink-0" aria-hidden="true" />
+                                <span className="text-[13px] sm:text-[14px] font-semibold text-[#1f1f1f] truncate">
+                                  Term &amp; Fixed Deposits ({deposits.length})
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => navigate('/deposits')}
+                                className="text-[11px] font-semibold text-[#DB0011] hover:underline cursor-pointer shrink-0"
+                              >
+                                Open / Manage →
+                              </button>
+                            </div>
 
-                  <div className="mt-3.5 pt-2.5 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#555555]">
-                    <span className="font-mono truncate">
-                      {primaryAccount?.accountNumber
-                        ? `${primaryAccount.accountNumber.slice(0, 6)}-${primaryAccount.accountNumber.slice(6, 12)}-${primaryAccount.accountNumber.slice(12)}`
-                        : '064100-882941-01'} · {primaryAccount?.ifscCode || 'HSBC0641002'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleCopyAccountDetails}
-                      className="inline-flex items-center gap-1 text-[#DB0011] hover:underline font-semibold cursor-pointer min-h-[28px] shrink-0"
-                    >
-                      <Copy className="w-3 h-3" aria-hidden="true" />
-                      <span>Copy</span>
-                    </button>
-                  </div>
-                </div>
+                            <div className="mt-2.5">
+                              <div className="text-[11px] font-medium text-[#666666]">
+                                Total deposited principal
+                              </div>
+                              <div className="text-[26px] min-[375px]:text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1f1f1f] leading-tight tabular-nums mt-0.5">
+                                {formatCurrency(depositsTotal, 'INR')}
+                              </div>
+                            </div>
 
-                {/* SLIDE 3: TERM & FIXED DEPOSITS (SEPARATE DEPOSITS VIEW) */}
-                <div className="w-[89%] sm:w-[88%] shrink-0 snap-start bg-white border border-gray-200 rounded-[4px] p-4 sm:p-5 flex flex-col justify-between shadow-2xs">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-1 h-4 bg-[#1f1f1f] shrink-0" aria-hidden="true" />
-                        <span className="text-[13px] sm:text-[14px] font-semibold text-[#1f1f1f] truncate">
-                          Term &amp; Fixed Deposits ({deposits.length})
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => navigate('/deposits')}
-                        className="text-[11px] font-semibold text-[#DB0011] hover:underline cursor-pointer shrink-0"
-                      >
-                        Open / Manage →
-                      </button>
-                    </div>
-
-                    <div className="mt-2.5">
-                      <div className="text-[11px] font-medium text-[#666666]">
-                        Total deposited principal
-                      </div>
-                      <div className="text-[26px] min-[375px]:text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1f1f1f] leading-tight tabular-nums mt-0.5">
-                        {formatCurrency(depositsTotal, 'INR')}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-3.5 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2 text-[11px]">
-                    <span className="text-[#555555] truncate">
-                      {deposits[0]
-                        ? `${deposits[0].depositNumber} · ${deposits[0].interestRate}% p.a. (${deposits[0].maturityDate})`
-                        : 'No active term deposits'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => openBreakdown('DEPOSITS')}
-                      className="text-[#DB0011] font-semibold hover:underline cursor-pointer shrink-0"
-                    >
-                      All {deposits.length}
-                    </button>
-                  </div>
-                </div>
+                            <div className="mt-3.5 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2 text-[11px]">
+                              <span className="text-[#555555] truncate">
+                                {deposits[0]
+                                  ? `${deposits[0].depositNumber} · ${deposits[0].interestRate}% p.a. (${deposits[0].maturityDate})`
+                                  : 'No active term deposits'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => openBreakdown('DEPOSITS')}
+                                className="text-[#DB0011] font-semibold hover:underline cursor-pointer shrink-0"
+                              >
+                                All {deposits.length}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </motion.div>
+                    );
+                  })}
               </div>
 
-              {/* Slide Dots Indicator */}
-              <div className="flex items-center justify-between text-[11px] text-[#666666]">
-                <div className="flex items-center gap-1.5">
-                  {[0, 1, 2].map(i => (
-                    <button
-                      key={i}
-                      type="button"
-                      aria-label={`Show slide ${i + 1}`}
-                      onClick={() => selectSlide(i)}
-                      className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                        activeSlide === i ? 'w-5 bg-[#DB0011]' : 'w-1.5 bg-gray-300'
-                      }`}
-                    />
-                  ))}
-                </div>
+              {/* Stack Hint & Overlay Shortcut */}
+              <div className="flex items-center justify-between text-[11px] text-[#666666] pt-0.5">
+                <span>Tap any layered card above to bring it forward</span>
                 <button
                   type="button"
                   onClick={() => openBreakdown('ALL')}
-                  className="text-[11px] font-semibold text-[#1f1f1f] hover:text-[#DB0011] cursor-pointer"
+                  className="text-[11px] font-semibold text-[#1f1f1f] hover:text-[#DB0011] cursor-pointer shrink-0"
                 >
-                  Open full Assets &amp; Deposits overlay →
+                  Full breakdown →
                 </button>
               </div>
             </div>
