@@ -25,12 +25,13 @@ const GLOBAL_VIEW_ACCOUNTS = [
 
 export const AccountsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { accounts, transactions, formatCurrency } = useBanking();
+  const { accounts, deposits, transactions, formatCurrency } = useBanking();
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [showReactivateModal, setShowReactivateModal] = useState(false);
 
   const activeAccount = accounts.find(a => a.accountId === selectedAccountId) || accounts[0];
   const accountTransactions = transactions.filter(t => t.accountId === activeAccount?.accountId);
+  const totalDepositsAmount = deposits.reduce((s, d) => s + (d.principalAmount || 0), 0);
 
   const isDormant = activeAccount?.accountStatus === 'DORMANT' || activeAccount?.accountStatus === 'INOPERATIVE';
 
@@ -317,6 +318,52 @@ export const AccountsPage: React.FC = () => {
                 )}
               </div>
             </div>
+
+            {/* Fixed & Recurring Deposits Section */}
+            <div className="pt-4 border-t border-gray-100 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#1f1f1f]">
+                    Term &amp; Fixed Deposits ({deposits.length})
+                  </h3>
+                  <p className="text-[11px] text-[#666666]">
+                    Total deposited principal: <strong className="text-[#1f1f1f]">{formatINR(totalDepositsAmount)}</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/deposits')}
+                  className="text-xs font-semibold text-[#DB0011] hover:underline cursor-pointer shrink-0"
+                >
+                  Manage &amp; Open Deposit →
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {deposits.map(dep => (
+                  <button
+                    key={dep.depositId}
+                    type="button"
+                    onClick={() => navigate('/deposits')}
+                    className="p-4 bg-[#FAFAFB] hover:bg-gray-50 rounded-[4px] border border-gray-200 text-left space-y-1.5 text-xs transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#1f1f1f]">
+                        {dep.depositType === 'FIXED' ? 'Fixed Deposit' : 'Recurring Deposit'}
+                      </span>
+                      <span className="text-[10px] font-mono text-[#666666]">{dep.depositNumber}</span>
+                    </div>
+                    <div className="text-base font-bold text-[#1f1f1f] tabular-nums">
+                      {formatINR(dep.principalAmount)}
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-[#666666] pt-1 border-t border-gray-100">
+                      <span className="text-[#00875A] font-semibold">{dep.interestRate}% p.a.</span>
+                      <span>Matures {dep.maturityDate}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* HSBC Global View Linked International Accounts */}
             <div className="pt-4 border-t border-gray-100 space-y-3">
               <div className="flex items-center justify-between">

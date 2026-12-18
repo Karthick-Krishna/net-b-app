@@ -37,8 +37,16 @@ export const PaymentsPage: React.FC = () => {
   // Domestic Transfer | Global Money | Pay Bills (UPI removed — handled on separate SimplyPay app)
   const [activeTab, setActiveTab] = useState<'TRANSFER' | 'GLOBAL' | 'BILL_PAY'>('TRANSFER');
 
-  // Saved Beneficiaries + Add Payee Modal
-  const [beneficiaries, setBeneficiaries] = useState<Beneficiary[]>(INITIAL_BENEFICIARIES);
+  // Saved Beneficiaries (persisted in localStorage) + Add Payee Modal
+  const [beneficiaries, setBeneficiaries] = useState<Beneficiary[]>(() => {
+    try {
+      const saved = localStorage.getItem('hsbc_saved_beneficiaries_v16');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // Fallback to initial list
+    }
+    return INITIAL_BENEFICIARIES;
+  });
   const [showAddPayeeModal, setShowAddPayeeModal] = useState(false);
   const [newPayeeName, setNewPayeeName] = useState('');
   const [newPayeeAcc, setNewPayeeAcc] = useState('');
@@ -83,7 +91,15 @@ export const PaymentsPage: React.FC = () => {
       bank: newPayeeBank.trim(),
       ifsc: newPayeeIfsc.trim().toUpperCase(),
     };
-    setBeneficiaries(prev => [item, ...prev]);
+    setBeneficiaries(prev => {
+      const next = [item, ...prev];
+      try {
+        localStorage.setItem('hsbc_saved_beneficiaries_v16', JSON.stringify(next));
+      } catch {
+        // Ignore storage write error
+      }
+      return next;
+    });
     setRecipientName(item.name);
     setRecipientAccount(item.account);
     setRecipientBank(item.bank);
@@ -497,18 +513,52 @@ export const PaymentsPage: React.FC = () => {
                   <h2 className="text-base font-bold text-[#1f1f1f]">Step 3: Beneficiary Details</h2>
                   {transferType === 'SAVED' && (
                     <div className="flex flex-wrap gap-2">
-                      {beneficiaries.map(b => (
-                        <button
-                          key={b.account}
-                          type="button"
-                          onClick={() => { setRecipientName(b.name); setRecipientAccount(b.account); setRecipientBank(b.bank); setIfscCode(b.ifsc); }}
-                          className={`px-4 py-2 rounded-full text-xs font-semibold border cursor-pointer transition-all ${
-                            recipientAccount === b.account ? 'bg-[#1f1f1f] text-white border-[#1f1f1f]' : 'bg-[#F5F6F8] text-[#1f1f1f] border-transparent hover:bg-gray-200'
-                          }`}
-                        >
-                          {b.name} ({b.bank.split(' ')[0]})
-                        </button>
-                      ))}
+                      {beneficiaries.map(b => {
+                        const isSelected = recipientAccount === b.account;
+                        return (
+                          <div
+                            key={b.account}
+                            className={`inline-flex items-center rounded-full border transition-all ${
+                              isSelected ? 'bg-[#1f1f1f] text-white border-[#1f1f1f]' : 'bg-[#F5F6F8] text-[#1f1f1f] border-transparent hover:bg-gray-200'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => { setRecipientName(b.name); setRecipientAccount(b.account); setRecipientBank(b.bank); setIfscCode(b.ifsc); }}
+                              className="pl-4 pr-2.5 py-2 text-xs font-semibold cursor-pointer"
+                            >
+                              {b.name} ({b.bank.split(' ')[0]})
+                            </button>
+                            {beneficiaries.length > 1 && (
+                              <button
+                                type="button"
+                                aria-label={`Remove ${b.name}`}
+                                onClick={() => {
+                                  const next = beneficiaries.filter(x => x.account !== b.account);
+                                  setBeneficiaries(next);
+                                  try {
+                                    localStorage.setItem('hsbc_saved_beneficiaries_v16', JSON.stringify(next));
+                                  } catch {
+                                    // Ignore storage write error
+                                  }
+                                  if (isSelected && next[0]) {
+                                    setRecipientName(next[0].name);
+                                    setRecipientAccount(next[0].account);
+                                    setRecipientBank(next[0].bank);
+                                    setIfscCode(next[0].ifsc);
+                                  }
+                                  toast.success(`Removed ${b.name}`);
+                                }}
+                                className={`pr-3 pl-1 py-2 text-xs font-bold cursor-pointer ${
+                                  isSelected ? 'text-gray-300 hover:text-white' : 'text-gray-500 hover:text-[#DB0011]'
+                                }`}
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                   {transferType === 'OWN' && (

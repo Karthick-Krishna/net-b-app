@@ -153,7 +153,7 @@ export const TransactionsPage: React.FC = () => {
 
   return (
     <AnimatedPageTransition className="pb-10">
-      <div className="bg-white md:border md:border-gray-200 md:rounded-[4px] overflow-hidden">
+      <div className="bg-white md:border md:border-gray-200 md:rounded-[4px]">
         {/* 1. AUTHENTIC HSBC ACCOUNT CONTEXT HEADER */}
         <div className="px-4 sm:px-6 md:px-8 pt-5 pb-4 border-b border-gray-200 bg-white">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
@@ -182,7 +182,7 @@ export const TransactionsPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
               <button
                 type="button"
                 onClick={() => navigate('/statements')}
@@ -201,29 +201,29 @@ export const TransactionsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Period Money In / Out Summary Strip */}
-          <div className="mt-4 pt-3.5 border-t border-gray-100 grid grid-cols-3 gap-3 text-xs">
-            <div>
+          {/* Period Money In / Out Summary Strip (Responsive on 320px–375px screens) */}
+          <div className="mt-4 pt-3.5 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 text-xs">
+            <div className="min-w-0">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-[#666666] block">
                 Money In
               </span>
-              <span className="font-semibold text-[#00875A] tabular-nums mt-0.5 block">
+              <span className="font-semibold text-[#00875A] tabular-nums mt-0.5 block truncate">
                 + {formatCurrency(totalIn, 'INR')}
               </span>
             </div>
-            <div>
+            <div className="min-w-0 text-right sm:text-left">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-[#666666] block">
                 Money Out
               </span>
-              <span className="font-semibold text-[#1f1f1f] tabular-nums mt-0.5 block">
+              <span className="font-semibold text-[#1f1f1f] tabular-nums mt-0.5 block truncate">
                 - {formatCurrency(totalOut, 'INR')}
               </span>
             </div>
-            <div className="text-right">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#666666] block">
-                Shown
+            <div className="col-span-2 sm:col-span-1 pt-2 sm:pt-0 border-t sm:border-t-0 border-gray-100 flex sm:block items-center justify-between sm:text-right">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#666666]">
+                Entries shown
               </span>
-              <span className="font-semibold text-[#1f1f1f] tabular-nums mt-0.5 block">
+              <span className="font-semibold text-[#1f1f1f] tabular-nums sm:mt-0.5 sm:block">
                 {filtered.length} transactions
               </span>
             </div>
@@ -310,11 +310,24 @@ export const TransactionsPage: React.FC = () => {
 
         {/* 3. CHRONOLOGICAL DATE-GROUPED HSBC TRANSACTION LEDGER */}
         {filtered.length === 0 ? (
-          <div className="py-14 px-4 text-center space-y-2">
+          <div className="py-14 px-4 text-center space-y-2.5">
             <p className="text-sm font-semibold text-[#1f1f1f]">No matching transactions</p>
             <p className="text-xs text-[#666666]">
               Try adjusting your search keywords, date range, or category filter.
             </p>
+            {(searchTerm || categoryFilter !== 'ALL' || dateRangeFilter !== 'ALL') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  setCategoryFilter('ALL');
+                  setDateRangeFilter('ALL');
+                }}
+                className="mt-1 px-4 py-2 bg-white border border-[#333333] rounded-[2px] text-xs font-semibold text-[#1f1f1f] hover:bg-gray-50 cursor-pointer"
+              >
+                Reset all filters
+              </button>
+            )}
           </div>
         ) : (
           <div>
@@ -369,7 +382,7 @@ export const TransactionsPage: React.FC = () => {
             {/* Cleared Transactions Grouped by Calendar Date */}
             {postedGroups.map(group => (
               <section key={group.label} aria-label={`Transactions on ${group.label}`}>
-                <div className="sticky top-14 md:top-16 z-10 px-4 sm:px-6 md:px-8 py-2 bg-[#F4F5F7] border-y border-gray-200/80 flex items-center justify-between">
+                <div className="sticky top-[56px] md:top-[64px] z-10 px-4 sm:px-6 md:px-8 py-2 bg-[#F4F5F7] border-y border-gray-200 flex items-center justify-between">
                   <h2 className="text-[12px] font-bold text-[#333333] tracking-wide">
                     {group.label}
                   </h2>

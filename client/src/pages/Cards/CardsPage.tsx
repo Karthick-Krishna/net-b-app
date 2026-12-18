@@ -21,6 +21,7 @@ import {
   Calculator,
   Eye,
   PlusCircle,
+  Gift,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -731,6 +732,19 @@ export const CardsPage: React.FC = () => {
                   <div>
                     <span className="text-[15px] font-semibold text-[#1f1f1f] block">Convert to EMI &amp; Cash on EMI</span>
                     <span className="text-[11px] text-[#777777] block">Split high-value purchases into 3 to 24 installments</span>
+                  </div>
+                </div>
+                <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-[#1f1f1f] transition-colors shrink-0" aria-hidden="true" />
+              </button>
+
+              <button type="button" onClick={() => navigate('/rewards')} className="w-full min-h-[60px] py-3.5 px-2 flex items-center justify-between hover:bg-gray-50/80 transition-colors text-left group cursor-pointer">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-[#F5F6F8] flex items-center justify-center shrink-0 text-[#DB0011]">
+                    <Gift className="w-5 h-5 stroke-[2]" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <span className="text-[15px] font-semibold text-[#1f1f1f] block">Premier Rewards &amp; Vouchers</span>
+                    <span className="text-[11px] text-[#777777] block">{(activeCard.rewardPoints ?? 82636).toLocaleString('en-IN')} points available to redeem</span>
                   </div>
                 </div>
                 <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-[#1f1f1f] transition-colors shrink-0" aria-hidden="true" />

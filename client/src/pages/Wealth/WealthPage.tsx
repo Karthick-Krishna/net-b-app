@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { TrendingUp, ArrowRight } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { TrendingUp, ArrowRight, PiggyBank, Shield } from 'lucide-react';
 import { useBanking } from '../../context/BankingContext';
 import { useAuth } from '../../context/AuthContext';
 import { useActionFeedback } from '../../context/ActionFeedbackContext';
@@ -101,8 +102,9 @@ const INITIAL_FUNDS: FundItem[] = [
 ];
 
 export const WealthPage: React.FC = () => {
+  const navigate = useNavigate();
   const { currentUser } = useAuth();
-  const { accounts, wealth, submitTransfer, creditAccount } = useBanking();
+  const { accounts, deposits, wealth, submitTransfer, creditAccount } = useBanking();
   const { requestAction } = useActionFeedback();
   const storageKey = `hsbc_wealth_funds_v15_${currentUser?.uid || 'cust-karthick-8829'}`;
 
@@ -446,6 +448,46 @@ export const WealthPage: React.FC = () => {
                 </div>
                 <div className="text-[11px] text-[#777777]">
                   Consult Vikram Singhania (VP Wealth)
+                </div>
+              </div>
+              <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-[#DB0011] shrink-0" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/deposits')}
+              className="p-4 bg-[#F6F7F9] hover:bg-gray-100 rounded-2xl border border-gray-200/70 flex items-center justify-between text-left transition-colors cursor-pointer group"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <PiggyBank className="w-5 h-5 text-[#DB0011] shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#1f1f1f]">
+                    Term &amp; Fixed Deposits
+                  </span>
+                  <div className="text-sm font-bold text-[#1f1f1f] mt-0.5 truncate">
+                    {formatINR(deposits.reduce((s, d) => s + (d.principalAmount || 0), 0))} ({deposits.length} Active)
+                  </div>
+                  <div className="text-[11px] text-[#777777]">Manage or open FD / RD at up to 7.8% p.a.</div>
+                </div>
+              </div>
+              <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-[#DB0011] shrink-0" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/insurance')}
+              className="p-4 bg-[#F6F7F9] hover:bg-gray-100 rounded-2xl border border-gray-200/70 flex items-center justify-between text-left transition-colors cursor-pointer group"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Shield className="w-5 h-5 text-[#00875A] shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#00875A]">
+                    Insurance &amp; Protection
+                  </span>
+                  <div className="text-sm font-bold text-[#1f1f1f] mt-0.5 truncate">
+                    Health &amp; Term Life Coverage
+                  </div>
+                  <div className="text-[11px] text-[#777777]">View policies, renewals &amp; certificates</div>
                 </div>
               </div>
               <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-[#DB0011] shrink-0" aria-hidden="true" />

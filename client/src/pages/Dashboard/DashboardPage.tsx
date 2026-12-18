@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
   Eye,
@@ -13,11 +14,17 @@ import {
   Award,
   Shield,
   MessageSquare,
+  PiggyBank,
+  Layers,
+  X,
+  ChevronRight,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useBanking } from '../../context/BankingContext';
 import { AnimatedPageTransition } from '../../components/AnimatedPageTransition';
 import toast from 'react-hot-toast';
+
+type AssetTab = 'ALL' | 'SAVINGS' | 'DEPOSITS' | 'INVEST';
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -26,6 +33,8 @@ export const DashboardPage: React.FC = () => {
     accounts,
     transactions,
     cards,
+    deposits,
+    wealth,
     notifications,
     unreadNotificationsCount,
     markNotificationAsRead,
@@ -35,11 +44,56 @@ export const DashboardPage: React.FC = () => {
     formatCurrency,
   } = useBanking();
 
+  const [activeSlide, setActiveSlide] = useState<number>(0); // 0: Total Assets | 1: Savings | 2: Deposits
+  const [showAssetsOverlay, setShowAssetsOverlay] = useState(false);
+  const [overlayTab, setOverlayTab] = useState<AssetTab>('ALL');
+  const carouselRef = useRef<HTMLDivElement>(null);
+
   const recentTransactions = transactions.slice(0, 6);
   const recentAlerts = notifications.slice(0, 3);
   const primaryAccount = accounts[0];
   const premierCard = cards.find(c => c.cardTier === 'PREMIER_WORLD_ELITE') || cards[0];
   const premierPoints = premierCard?.rewardPoints ?? 82636;
+
+  // Compute live Wealth holding total (persisted Wealth funds + fallback)
+  const wealthTotal = useMemo(() => {
+    try {
+      const saved = localStorage.getItem(`hsbc_wealth_funds_v15_${currentUser?.uid || 'cust-karthick-8829'}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.reduce((sum: number, f: any) => sum + (Number(f.heldAmount) || 0), 0);
+        }
+      }
+    } catch {
+      // Ignore parse error
+    }
+    return wealth?.totalPortfolioValue || 0;
+  }, [currentUser?.uid, wealth]);
+
+  const depositsTotal = useMemo(
+    () => Math.round(deposits.reduce((sum, d) => sum + (Number(d.principalAmount) || 0), 0) * 100) / 100,
+    [deposits]
+  );
+
+  const totalAssets = useMemo(
+    () => Math.round((totalBalanceGbpOrInr + depositsTotal + wealthTotal) * 100) / 100,
+    [totalBalanceGbpOrInr, depositsTotal, wealthTotal]
+  );
+
+  const selectSlide = (idx: number) => {
+    setActiveSlide(idx);
+    const el = carouselRef.current;
+    if (el) {
+      const cardEl = el.children[idx] as HTMLElement | undefined;
+      cardEl?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+    }
+  };
+
+  const openBreakdown = (tab: AssetTab) => {
+    setOverlayTab(tab);
+    setShowAssetsOverlay(true);
+  };
 
   const handleCopyAccountDetails = () => {
     if (!primaryAccount) return;
@@ -49,21 +103,41 @@ export const DashboardPage: React.FC = () => {
     toast.success('Account number and IFSC copied');
   };
 
+  const savingsPct = totalAssets > 0 ? Math.round((totalBalanceGbpOrInr / totalAssets) * 100) : 100;
+  const depositsPct = totalAssets > 0 ? Math.round((depositsTotal / totalAssets) * 100) : 0;
+  const wealthPct = Math.max(0, 100 - savingsPct - depositsPct);
+
   return (
     <AnimatedPageTransition className="pb-6 sm:pb-10">
       <div className="bg-white md:rounded-2xl md:border md:border-gray-200/80 md:shadow-xs overflow-hidden">
-        {/* REAL HSBC MOBILE-FIRST & DESKTOP PREMIER HERO */}
+        {/* REAL HSBC MOBILE-FIRST & DESKTOP PREMIER HERO WITH OVERLAPPING ASSET & DEPOSIT SLIDES */}
         <div className="bg-white text-[#1f1f1f] px-4 sm:px-6 md:px-8 pt-4 pb-5 sm:py-6 md:py-7 border-b border-gray-100">
           <div className="grid grid-cols-1 lg:grid-cols-12 lg:items-center gap-5 lg:gap-8">
-            {/* Balance Card (7 cols on Desktop, Full on Mobile — Authentic Clean White HSBC Surface) */}
-            <div className="lg:col-span-7 bg-white border border-gray-200 rounded-md p-4 sm:p-5">
+            {/* Balance & Assets Interactive Overlapping Slide Carousel (7 cols on Desktop) */}
+            <div className="lg:col-span-7 space-y-2.5 min-w-0">
+              {/* Segmented Switcher Tabs + Privacy Eye Toggle */}
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-1 h-4 bg-[#DB0011] shrink-0" aria-hidden="true" />
-                  <span className="text-[14px] sm:text-[15px] font-semibold text-[#1f1f1f] truncate">
-                    Premier Savings
-                  </span>
+                <div className="inline-flex items-center bg-[#F4F5F7] p-0.5 rounded-[2px] border border-gray-200">
+                  {[
+                    { idx: 0, label: 'Total Assets' },
+                    { idx: 1, label: 'Savings' },
+                    { idx: 2, label: 'Deposits' },
+                  ].map(tab => (
+                    <button
+                      key={tab.idx}
+                      type="button"
+                      onClick={() => selectSlide(tab.idx)}
+                      className={`px-2.5 sm:px-3 py-1 rounded-[2px] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        activeSlide === tab.idx
+                          ? 'bg-white text-[#1f1f1f] shadow-2xs border border-gray-200/80'
+                          : 'text-[#555555] hover:text-[#1f1f1f]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
                 </div>
+
                 <button
                   type="button"
                   onClick={toggleBalanceVisibility}
@@ -84,28 +158,223 @@ export const DashboardPage: React.FC = () => {
                 </button>
               </div>
 
-              <div className="mt-3 sm:mt-3.5">
-                <div className="text-[11px] font-medium text-[#666666]">
-                  Available balance
+              {/* Peeking Horizontal Slide Carousel */}
+              <div
+                ref={carouselRef}
+                onScroll={e => {
+                  const el = e.currentTarget;
+                  const firstChild = el.children[0] as HTMLElement | undefined;
+                  if (!firstChild) return;
+                  const step = firstChild.offsetWidth + 12;
+                  if (step > 0) {
+                    const idx = Math.round(el.scrollLeft / step);
+                    if (idx >= 0 && idx <= 2 && idx !== activeSlide) {
+                      setActiveSlide(idx);
+                    }
+                  }
+                }}
+                className="flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1"
+              >
+                {/* SLIDE 1: TOTAL ASSETS (COMBINED + CLICKABLE SEPARATE BREAKDOWN) */}
+                <div className="w-[89%] sm:w-[88%] shrink-0 snap-start bg-white border border-gray-200 rounded-[4px] p-4 sm:p-5 flex flex-col justify-between shadow-2xs">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-1 h-4 bg-[#DB0011] shrink-0" aria-hidden="true" />
+                        <span className="text-[13px] sm:text-[14px] font-semibold text-[#1f1f1f] truncate">
+                          Total Assets
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openBreakdown('ALL')}
+                        className="text-[11px] font-semibold text-[#DB0011] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Breakdown</span>
+                      </button>
+                    </div>
+
+                    <div className="mt-2.5">
+                      <div className="text-[11px] font-medium text-[#666666]">
+                        Savings + Deposits{wealthTotal > 0 ? ' + Wealth' : ''}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openBreakdown('ALL')}
+                        className="text-left group cursor-pointer"
+                      >
+                        <div className="text-[26px] min-[375px]:text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1f1f1f] leading-tight tabular-nums mt-0.5 group-hover:text-[#DB0011] transition-colors">
+                          {formatCurrency(totalAssets, 'INR')}
+                        </div>
+                      </button>
+                    </div>
+
+                    {/* Allocation Hairline Bar */}
+                    <div className="mt-3 h-1.5 w-full bg-gray-100 rounded-full overflow-hidden flex">
+                      <div style={{ width: `${savingsPct}%` }} className="bg-[#DB0011]" />
+                      <div style={{ width: `${depositsPct}%` }} className="bg-[#1f1f1f]" />
+                      {wealthPct > 0 && <div style={{ width: `${wealthPct}%` }} className="bg-[#00875A]" />}
+                    </div>
+                  </div>
+
+                  {/* Clickable Asset Pills (View Separately or Open Overlay) */}
+                  <div className="mt-3.5 pt-2.5 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => openBreakdown('SAVINGS')}
+                      className="text-left p-1.5 -m-1.5 rounded-[2px] hover:bg-[#F5F6F8] transition-colors cursor-pointer"
+                    >
+                      <span className="text-[#666666] flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#DB0011]" />
+                        Savings ({savingsPct}%)
+                      </span>
+                      <span className="font-semibold text-[#1f1f1f] tabular-nums block truncate mt-0.5">
+                        {formatCurrency(totalBalanceGbpOrInr, 'INR')}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openBreakdown('DEPOSITS')}
+                      className="text-left p-1.5 -m-1.5 rounded-[2px] hover:bg-[#F5F6F8] transition-colors cursor-pointer"
+                    >
+                      <span className="text-[#666666] flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#1f1f1f]" />
+                        Deposits ({depositsPct}%)
+                      </span>
+                      <span className="font-semibold text-[#1f1f1f] tabular-nums block truncate mt-0.5">
+                        {formatCurrency(depositsTotal, 'INR')}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openBreakdown('INVEST')}
+                      className="col-span-2 sm:col-span-1 text-left p-1.5 -m-1.5 rounded-[2px] hover:bg-[#F5F6F8] transition-colors cursor-pointer"
+                    >
+                      <span className="text-[#666666] flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#00875A]" />
+                        Investments
+                      </span>
+                      <span className="font-semibold text-[#1f1f1f] tabular-nums block truncate mt-0.5">
+                        {formatCurrency(wealthTotal, 'INR')}
+                      </span>
+                    </button>
+                  </div>
                 </div>
-                <div className="text-[28px] min-[375px]:text-[32px] sm:text-[36px] font-semibold tracking-tight text-[#1f1f1f] leading-tight tabular-nums mt-0.5">
-                  {formatCurrency(totalBalanceGbpOrInr, 'INR')}
+
+                {/* SLIDE 2: PREMIER SAVINGS (SEPARATE CASH BALANCE) */}
+                <div className="w-[89%] sm:w-[88%] shrink-0 snap-start bg-white border border-gray-200 rounded-[4px] p-4 sm:p-5 flex flex-col justify-between shadow-2xs">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-1 h-4 bg-[#DB0011] shrink-0" aria-hidden="true" />
+                        <span className="text-[13px] sm:text-[14px] font-semibold text-[#1f1f1f] truncate">
+                          Premier Savings
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/accounts')}
+                        className="text-[11px] font-semibold text-[#DB0011] hover:underline cursor-pointer shrink-0"
+                      >
+                        Account details →
+                      </button>
+                    </div>
+
+                    <div className="mt-2.5">
+                      <div className="text-[11px] font-medium text-[#666666]">
+                        Available cash balance
+                      </div>
+                      <div className="text-[26px] min-[375px]:text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1f1f1f] leading-tight tabular-nums mt-0.5">
+                        {formatCurrency(totalBalanceGbpOrInr, 'INR')}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3.5 pt-2.5 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#555555]">
+                    <span className="font-mono truncate">
+                      {primaryAccount?.accountNumber
+                        ? `${primaryAccount.accountNumber.slice(0, 6)}-${primaryAccount.accountNumber.slice(6, 12)}-${primaryAccount.accountNumber.slice(12)}`
+                        : '064100-882941-01'} · {primaryAccount?.ifscCode || 'HSBC0641002'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyAccountDetails}
+                      className="inline-flex items-center gap-1 text-[#DB0011] hover:underline font-semibold cursor-pointer min-h-[28px] shrink-0"
+                    >
+                      <Copy className="w-3 h-3" aria-hidden="true" />
+                      <span>Copy</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* SLIDE 3: TERM & FIXED DEPOSITS (SEPARATE DEPOSITS VIEW) */}
+                <div className="w-[89%] sm:w-[88%] shrink-0 snap-start bg-white border border-gray-200 rounded-[4px] p-4 sm:p-5 flex flex-col justify-between shadow-2xs">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-1 h-4 bg-[#1f1f1f] shrink-0" aria-hidden="true" />
+                        <span className="text-[13px] sm:text-[14px] font-semibold text-[#1f1f1f] truncate">
+                          Term &amp; Fixed Deposits ({deposits.length})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/deposits')}
+                        className="text-[11px] font-semibold text-[#DB0011] hover:underline cursor-pointer shrink-0"
+                      >
+                        Open / Manage →
+                      </button>
+                    </div>
+
+                    <div className="mt-2.5">
+                      <div className="text-[11px] font-medium text-[#666666]">
+                        Total deposited principal
+                      </div>
+                      <div className="text-[26px] min-[375px]:text-[30px] sm:text-[34px] font-semibold tracking-tight text-[#1f1f1f] leading-tight tabular-nums mt-0.5">
+                        {formatCurrency(depositsTotal, 'INR')}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3.5 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-[#555555] truncate">
+                      {deposits[0]
+                        ? `${deposits[0].depositNumber} · ${deposits[0].interestRate}% p.a. (${deposits[0].maturityDate})`
+                        : 'No active term deposits'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openBreakdown('DEPOSITS')}
+                      className="text-[#DB0011] font-semibold hover:underline cursor-pointer shrink-0"
+                    >
+                      All {deposits.length}
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <div className="mt-3.5 pt-2.5 border-t border-gray-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#555555]">
-                <span className="font-mono truncate">
-                  {primaryAccount?.accountNumber
-                    ? `${primaryAccount.accountNumber.slice(0, 6)}-${primaryAccount.accountNumber.slice(6, 12)}-${primaryAccount.accountNumber.slice(12)}`
-                    : '064100-882941-01'} · {primaryAccount?.ifscCode || 'HSBC0641002'}
-                </span>
+              {/* Slide Dots Indicator */}
+              <div className="flex items-center justify-between text-[11px] text-[#666666]">
+                <div className="flex items-center gap-1.5">
+                  {[0, 1, 2].map(i => (
+                    <button
+                      key={i}
+                      type="button"
+                      aria-label={`Show slide ${i + 1}`}
+                      onClick={() => selectSlide(i)}
+                      className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                        activeSlide === i ? 'w-5 bg-[#DB0011]' : 'w-1.5 bg-gray-300'
+                      }`}
+                    />
+                  ))}
+                </div>
                 <button
                   type="button"
-                  onClick={handleCopyAccountDetails}
-                  className="inline-flex items-center gap-1 text-[#DB0011] hover:underline font-semibold cursor-pointer min-h-[28px] shrink-0"
+                  onClick={() => openBreakdown('ALL')}
+                  className="text-[11px] font-semibold text-[#1f1f1f] hover:text-[#DB0011] cursor-pointer"
                 >
-                  <Copy className="w-3 h-3" aria-hidden="true" />
-                  <span>Copy</span>
+                  Open full Assets &amp; Deposits overlay →
                 </button>
               </div>
             </div>
@@ -238,6 +507,60 @@ export const DashboardPage: React.FC = () => {
                         </div>
                         <div className="text-[11px] text-[#666666] font-medium">
                           Savings account
+                        </div>
+                      </div>
+                      <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-[#1f1f1f] transition-colors shrink-0" aria-hidden="true" />
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* Term & Fixed Deposits Direct Overview Section */}
+            <section>
+              <div className="flex items-center justify-between mb-2.5">
+                <h2 className="text-[15px] sm:text-[16px] font-bold text-[#1f1f1f]">
+                  Term &amp; Fixed Deposits ({deposits.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => navigate('/deposits')}
+                  className="text-xs font-semibold text-[#DB0011] hover:underline flex items-center gap-1 cursor-pointer min-h-[32px]"
+                >
+                  <span>Manage deposits</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="border border-gray-200/80 rounded-2xl overflow-hidden divide-y divide-gray-100 bg-white">
+                {deposits.map(dep => (
+                  <button
+                    key={dep.depositId}
+                    type="button"
+                    onClick={() => navigate('/deposits')}
+                    className="w-full min-h-[58px] p-3.5 sm:p-4 flex items-center justify-between gap-2.5 sm:gap-3 hover:bg-[#F9FAFB] transition-colors text-left group cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 min-[360px]:w-12 min-[360px]:h-12 rounded-2xl bg-[#F5F6F8] flex items-center justify-center shrink-0">
+                        <PiggyBank className="w-5 h-5 text-[#DB0011] stroke-[1.8]" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[14px] sm:text-[15px] font-semibold text-[#1f1f1f] truncate">
+                          {dep.depositType === 'FIXED' ? 'Fixed Deposit' : 'Recurring Deposit'}
+                        </div>
+                        <div className="text-[11px] sm:text-[12px] text-[#777777] font-mono mt-0.5 truncate">
+                          {dep.depositNumber} · {dep.interestRate}% p.a. · Due {dep.maturityDate}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                      <div className="text-right">
+                        <div className="text-[14px] sm:text-[15px] font-bold text-[#1f1f1f] tabular-nums">
+                          {formatCurrency(dep.principalAmount, 'INR')}
+                        </div>
+                        <div className="text-[11px] text-[#00875A] font-semibold">
+                          Matures {formatCurrency(dep.expectedMaturityAmount, 'INR')}
                         </div>
                       </div>
                       <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-[#1f1f1f] transition-colors shrink-0" aria-hidden="true" />
@@ -453,6 +776,214 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* OVERLAYING SLIDE: TOTAL ASSETS & DEPOSITS BREAKDOWN (SEPARATELY & TOGETHER) */}
+      <AnimatePresence>
+        {showAssetsOverlay && (
+          <div className="fixed inset-0 z-50 flex items-end md:items-stretch md:justify-end" role="dialog" aria-modal="true" aria-label="Total Assets and Deposits Slide">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowAssetsOverlay(false)}
+              className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px]"
+            />
+
+            <motion.div
+              initial={{ y: '100%', x: 0 }}
+              animate={{ y: 0, x: 0 }}
+              exit={{ y: '100%', x: 0 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="relative z-10 w-full md:max-w-md bg-white max-h-[88dvh] md:max-h-dvh md:h-dvh rounded-t-2xl md:rounded-none shadow-2xl border-t md:border-t-0 md:border-l border-gray-200 flex flex-col overflow-hidden"
+            >
+              {/* Slide Header */}
+              <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between gap-3 bg-white">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#666666]">
+                    HSBC India Premier Portfolio
+                  </span>
+                  <h2 className="text-base font-bold text-[#1f1f1f]">
+                    Assets &amp; Deposits Overview
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAssetsOverlay(false)}
+                  aria-label="Close Assets Overview"
+                  className="min-w-[40px] min-h-[40px] -mr-2 flex items-center justify-center rounded-full text-gray-500 hover:text-[#1f1f1f] hover:bg-gray-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Combined Total Assets Hero Banner */}
+              <div className="px-5 py-4 bg-[#FAFAFB] border-b border-gray-200">
+                <div className="flex items-center justify-between text-xs text-[#666666]">
+                  <span>Total Combined Assets</span>
+                  <button
+                    type="button"
+                    onClick={toggleBalanceVisibility}
+                    className="text-[#DB0011] font-semibold hover:underline cursor-pointer"
+                  >
+                    {hideBalances ? 'Show values' : 'Hide values'}
+                  </button>
+                </div>
+                <div className="text-2xl font-bold text-[#1f1f1f] tabular-nums mt-1">
+                  {formatCurrency(totalAssets, 'INR')}
+                </div>
+
+                {/* Filter Tabs: Together vs Separate Views */}
+                <div className="mt-3.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {[
+                    { id: 'ALL' as const, label: 'All Together' },
+                    { id: 'SAVINGS' as const, label: 'Savings Only' },
+                    { id: 'DEPOSITS' as const, label: 'Deposits Only' },
+                    { id: 'INVEST' as const, label: 'Wealth' },
+                  ].map(tab => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setOverlayTab(tab.id)}
+                      className={`px-3 py-1.5 rounded-[2px] text-[11px] font-semibold border whitespace-nowrap cursor-pointer transition-colors ${
+                        overlayTab === tab.id
+                          ? 'bg-[#1f1f1f] text-white border-[#1f1f1f]'
+                          : 'bg-white text-[#444444] border-gray-300 hover:bg-gray-50'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Scrollable Breakdown List */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                {(overlayTab === 'ALL' || overlayTab === 'SAVINGS') && (
+                  <div className="border border-gray-200 rounded-[4px] overflow-hidden bg-white">
+                    <div className="px-4 py-2.5 bg-[#F4F5F7] border-b border-gray-200 flex items-center justify-between">
+                      <span className="font-bold text-[#1f1f1f]">Savings Balance ({savingsPct}%)</span>
+                      <span className="font-bold text-[#1f1f1f] tabular-nums">
+                        {formatCurrency(totalBalanceGbpOrInr, 'INR')}
+                      </span>
+                    </div>
+                    {accounts.map(acc => (
+                      <button
+                        key={acc.accountId}
+                        type="button"
+                        onClick={() => {
+                          setShowAssetsOverlay(false);
+                          navigate('/accounts');
+                        }}
+                        className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#FAFAFB] transition-colors cursor-pointer"
+                      >
+                        <div>
+                          <div className="font-semibold text-[#1f1f1f]">Premier Savings</div>
+                          <div className="text-[11px] font-mono text-[#666666]">{acc.maskedAccountNumber} · {acc.ifscCode}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5 font-bold text-[#1f1f1f] tabular-nums">
+                          <span>{formatCurrency(acc.managedBalance, acc.currency)}</span>
+                          <ChevronRight className="w-4 h-4 text-gray-400" />
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {(overlayTab === 'ALL' || overlayTab === 'DEPOSITS') && (
+                  <div className="border border-gray-200 rounded-[4px] overflow-hidden bg-white">
+                    <div className="px-4 py-2.5 bg-[#F4F5F7] border-b border-gray-200 flex items-center justify-between">
+                      <span className="font-bold text-[#1f1f1f]">Term &amp; Fixed Deposits ({depositsPct}%)</span>
+                      <span className="font-bold text-[#1f1f1f] tabular-nums">
+                        {formatCurrency(depositsTotal, 'INR')}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-gray-100">
+                      {deposits.map(dep => (
+                        <button
+                          key={dep.depositId}
+                          type="button"
+                          onClick={() => {
+                            setShowAssetsOverlay(false);
+                            navigate('/deposits');
+                          }}
+                          className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#FAFAFB] transition-colors cursor-pointer"
+                        >
+                          <div>
+                            <div className="font-semibold text-[#1f1f1f]">
+                              {dep.depositType === 'FIXED' ? 'Fixed Deposit' : 'Recurring Deposit'} · {dep.interestRate}% p.a.
+                            </div>
+                            <div className="text-[11px] font-mono text-[#666666]">
+                              {dep.depositNumber} · Matures {dep.maturityDate}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <div className="text-right">
+                              <div className="font-bold text-[#1f1f1f] tabular-nums">{formatCurrency(dep.principalAmount, 'INR')}</div>
+                              <div className="text-[10px] text-[#00875A] font-semibold">→ {formatCurrency(dep.expectedMaturityAmount, 'INR')}</div>
+                            </div>
+                            <ChevronRight className="w-4 h-4 text-gray-400" />
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {(overlayTab === 'ALL' || overlayTab === 'INVEST') && (
+                  <div className="border border-gray-200 rounded-[4px] overflow-hidden bg-white">
+                    <div className="px-4 py-2.5 bg-[#F4F5F7] border-b border-gray-200 flex items-center justify-between">
+                      <span className="font-bold text-[#1f1f1f]">Invested Wealth ({wealthPct}%)</span>
+                      <span className="font-bold text-[#1f1f1f] tabular-nums">
+                        {formatCurrency(wealthTotal, 'INR')}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAssetsOverlay(false);
+                        navigate('/wealth');
+                      }}
+                      className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#FAFAFB] transition-colors cursor-pointer"
+                    >
+                      <div>
+                        <div className="font-semibold text-[#1f1f1f]">Mutual Funds &amp; SIP Portfolio</div>
+                        <div className="text-[11px] text-[#666666]">
+                          {wealthTotal > 0 ? 'Active holdings synced' : 'Explore HSBC India equity & debt funds'}
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-gray-400" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Drawer Footer CTAs */}
+              <div className="p-4 border-t border-gray-200 bg-[#FAFAFB] grid grid-cols-2 gap-2.5 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAssetsOverlay(false);
+                    navigate('/deposits');
+                  }}
+                  className="min-h-[42px] px-3 bg-white hover:bg-gray-50 border border-[#333333] text-[#1f1f1f] rounded-[2px] text-xs font-semibold cursor-pointer"
+                >
+                  Open New Deposit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAssetsOverlay(false);
+                    navigate('/statements');
+                  }}
+                  className="min-h-[42px] px-3 bg-[#DB0011] hover:bg-[#B0000D] text-white rounded-[2px] text-xs font-semibold cursor-pointer"
+                >
+                  Portfolio Statement
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </AnimatedPageTransition>
   );
 };

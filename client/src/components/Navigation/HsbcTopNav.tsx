@@ -323,14 +323,15 @@ export const HsbcTopNav: React.FC = () => {
                     setIsMenuOpen(false);
                     requestAction({
                       title: 'Reset App Lock?',
-                      message: 'Reset your 6-digit App-Lock PIN back to default (002831) and clear any failed PIN attempts?',
-                      confirmLabel: 'Yes, Reset App Lock',
+                      message: 'Authorize resetting your 6-digit App-Lock PIN settings and clearing any failed PIN attempt lockouts?',
+                      confirmLabel: 'Authorize with MPIN',
+                      requireMpin: true,
                       tone: 'danger',
                       onConfirm: () => {
                         resetAppLockToDefault();
                         return {
                           title: 'App Lock Reset Complete',
-                          message: 'App-Lock PIN reset to 002831 and lockouts cleared.',
+                          message: 'App-Lock settings restored and lockout counters cleared.',
                           icon: 'key',
                           relatedButtons: [
                             { label: 'Lock App Now', variant: 'secondary', onClick: () => lockApp() },

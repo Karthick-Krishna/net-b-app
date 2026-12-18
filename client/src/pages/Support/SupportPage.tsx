@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Send, Phone, Mail, Clock } from 'lucide-react';
+import { Send, Phone, Mail, Clock, MapPin } from 'lucide-react';
 import { useBanking } from '../../context/BankingContext';
 import { AnimatedPageTransition } from '../../components/AnimatedPageTransition';
 import { ModalDialog } from '../../components/common/ModalDialog';
@@ -14,6 +14,7 @@ export const SupportPage: React.FC = () => {
   const [newDescription, setNewDescription] = useState('');
   const [replyText, setReplyText] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showBranchModal, setShowBranchModal] = useState(false);
 
   const activeTicket = tickets.find(t => t.ticketId === activeTicketId) || tickets[0];
 
@@ -57,13 +58,23 @@ export const SupportPage: React.FC = () => {
               24/7 direct priority channel with HSBC India Operations
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="min-h-[42px] px-6 bg-[#DB0011] hover:bg-[#B0000D] active:scale-[0.98] text-white rounded-full text-xs font-semibold cursor-pointer self-start sm:self-auto shadow-xs transition-all"
-          >
-            Open New Inquiry
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setShowBranchModal(true)}
+              className="min-h-[42px] px-4 bg-white hover:bg-gray-50 border border-[#333333] text-[#1f1f1f] rounded-[2px] text-xs font-semibold cursor-pointer flex items-center gap-1.5 transition-colors"
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#DB0011]" aria-hidden="true" />
+              <span>Branches &amp; ATMs</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="min-h-[42px] px-5 bg-[#DB0011] hover:bg-[#B0000D] text-white rounded-[2px] text-xs font-semibold cursor-pointer transition-colors"
+            >
+              Open New Inquiry
+            </button>
+          </div>
         </div>
 
         <div className="px-4 sm:px-6 md:px-8 py-6 space-y-6">
@@ -215,10 +226,31 @@ export const SupportPage: React.FC = () => {
             <label htmlFor="tkt-desc" className="font-bold text-[#777777] uppercase text-[10px] block mb-1">Details</label>
             <textarea id="tkt-desc" required rows={4} value={newDescription} onChange={e => setNewDescription(e.target.value)} className="w-full p-3 bg-[#F6F7F9] border border-gray-200 rounded-xl" placeholder="Describe your inquiry..." />
           </div>
-          <button type="submit" className="w-full min-h-[44px] bg-[#DB0011] hover:bg-[#B0000D] active:scale-[0.98] text-white rounded-full font-semibold transition-all cursor-pointer shadow-xs">
+          <button type="submit" className="w-full min-h-[44px] bg-[#DB0011] hover:bg-[#B0000D] text-white rounded-[2px] font-semibold transition-colors cursor-pointer">
             Submit Inquiry
           </button>
         </form>
+      </ModalDialog>
+
+      {/* Branch & ATM Locator Modal */}
+      <ModalDialog open={showBranchModal} onClose={() => setShowBranchModal(false)} title="HSBC India Branches & ATMs" subtitle="Tamil Nadu & National Premier Network" maxWidthClass="max-w-md">
+        <div className="space-y-3 text-xs">
+          {[
+            { name: 'HSBC Coimbatore Premier Branch', addr: 'Race Course Road, Coimbatore, Tamil Nadu 641018', code: 'IFSC: HSBC0641002', hours: 'Mon–Fri 9:30 AM – 3:30 PM' },
+            { name: 'HSBC Chennai Cathedral Road', addr: '96, Dr Radhakrishnan Salai, Mylapore, Chennai 600004', code: 'IFSC: HSBC0600002', hours: 'Mon–Fri 9:30 AM – 3:30 PM' },
+            { name: 'HSBC Bengaluru MG Road', addr: 'No. 7, Mahatma Gandhi Road, Bengaluru 560001', code: 'IFSC: HSBC0560002', hours: 'Mon–Fri 9:30 AM – 3:30 PM' },
+            { name: 'HSBC Mumbai Fort Main Branch', addr: '52/60 Mahatma Gandhi Road, Fort, Mumbai 400001', code: 'IFSC: HSBC0400002', hours: 'Mon–Fri 9:30 AM – 3:30 PM' },
+          ].map(b => (
+            <div key={b.code} className="p-3.5 bg-[#FAFAFB] border border-gray-200 rounded-[2px] space-y-1">
+              <div className="font-bold text-[#1f1f1f]">{b.name}</div>
+              <div className="text-[#555555]">{b.addr}</div>
+              <div className="flex items-center justify-between pt-1 text-[11px] text-[#666666]">
+                <span className="font-mono font-semibold text-[#1f1f1f]">{b.code}</span>
+                <span>{b.hours}</span>
+              </div>
+            </div>
+          ))}
+        </div>
       </ModalDialog>
     </AnimatedPageTransition>
   );
